@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Download, LoaderCircle, Upload } from 'lucide-react';
 import { useApplication, useModel } from '../shared/application-context';
 import { t, messageKey, tr } from '../i18n/index.mjs';
-import { notifySuccess } from '../shared/notifications.mjs';
+import { notifyError, notifySuccess } from '../shared/notifications.mjs';
 import { confirmAction } from './confirm-action';
 import { useErrorNotice } from './notifications';
 import { PreferenceActions } from './preference-actions';
@@ -31,7 +31,12 @@ export function UserDataSettings() {
 
   const exportData = async () => {
     if (busy || !local) return;
-    if (!selected) { setError(t('至少选择一种要导出的数据。')); return; }
+    if (!selected) {
+      const message = t('至少选择一种要导出的数据。');
+      setError(message);
+      notifyError(message, { id: 'user-data' });
+      return;
+    }
     setExporting(true); setError('');
     try {
       const response = await fetch('/api/user-data/export', {
@@ -92,11 +97,11 @@ export function UserDataSettings() {
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           <label className="flex items-center gap-2" htmlFor="user-data-include-liked">
-            <Checkbox id="user-data-include-liked" checked={includeLiked} onCheckedChange={value => setIncludeLiked(value === true)} disabled={busy} />
+            <Checkbox id="user-data-include-liked" checked={includeLiked} onCheckedChange={value => { setIncludeLiked(value === true); setError(''); }} disabled={busy} />
             {t('喜欢图片和提示词')}
           </label>
           <label className="flex items-center gap-2" htmlFor="user-data-include-preferences">
-            <Checkbox id="user-data-include-preferences" checked={includePreferences} onCheckedChange={value => setIncludePreferences(value === true)} disabled={busy} />
+            <Checkbox id="user-data-include-preferences" checked={includePreferences} onCheckedChange={value => { setIncludePreferences(value === true); setError(''); }} disabled={busy} />
             {t('反馈和学习偏好')}
           </label>
         </div>

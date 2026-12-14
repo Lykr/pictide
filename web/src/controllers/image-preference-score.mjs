@@ -4,8 +4,9 @@ export function loadImagePreferenceScore(imageId, receive) {
   let active = true;
   void fetch(`/api/artifacts/${encodeURIComponent(imageId)}/preference-score`, { signal: controller.signal })
     .then(async response => {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`);
+      if (!data) throw new Error(`HTTP ${response.status}`);
       return data;
     })
     .then(data => { if (active) receive(data); })

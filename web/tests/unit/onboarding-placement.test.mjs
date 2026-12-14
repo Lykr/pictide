@@ -34,3 +34,11 @@ test('an invitation without a target stays above the bottom navigation', () => {
   assert.equal(placed.y + placed.height, 776);
   assert.equal(placed.arrow, null);
 });
+
+test('standalone safe-area insets keep the guide card clear of top and side cutouts', () => {
+  const target = { x: 20, y: 20, width: 40, height: 40 };
+  const placed = placeGuide({ viewport: { x: 0, y: 0, width: 844, height: 390 },
+    card: { width: 320, height: 110 }, targets: [target], insets: { top: 47, right: 44, bottom: 21, left: 44 } });
+  assert(placed.x >= 44 && placed.x + placed.width <= 800);
+  assert(placed.y >= 47 && placed.y + placed.height <= 357);
+});

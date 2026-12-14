@@ -102,11 +102,11 @@ export function GenerationForm() {
   <Disclosure id="rule-report" className="rule-report" hidden={!gen.report} title={t("抽取报告")}><pre id="rule-report-content">{JSON.stringify(gen.report, null, 2)}</pre></Disclosure>
 </fieldset>
 <div className="generation-field">
-  <Label htmlFor="positive">{t(natural ? '正向标签' : '正向提示词')}</Label>
+  <Label htmlFor="positive"><span className="field-caption">{t(natural ? '正向标签' : '正向提示词')}{!natural && capabilities.cloud && !capabilities.negative_prompt && <HelpTip text={t("此生图 API 不支持负向提示词和图像种子；本次仅发送正向提示词，原输入保留。候选预设中的负向词仍需移除。")} />}</span></Label>
   <Textarea id="positive" {...genInput('positive')} rows={8} placeholder={t('描述你想看到的画面…')} required={rules.positiveRequired} />
 </div>
 <div id="negative-field" className="generation-field" hidden={!natural && capabilities.cloud && !capabilities.negative_prompt}>
-  <Label htmlFor="negative"><span className="field-caption">{t(natural ? '负向标签' : '负向提示词')}{!natural && capabilities.cloud && !capabilities.negative_prompt && <HelpTip text={t("此生图 API 不支持负向提示词和图像种子；本次仅发送正向提示词，原输入保留。候选预设中的负向词仍需移除。")} />}</span></Label>
+  <Label htmlFor="negative"><span className="field-caption">{t(natural ? '负向标签' : '负向提示词')}</span></Label>
   <Textarea id="negative" {...genInput('negative')} rows={4} placeholder={t('不希望出现的内容（可选）')} disabled={!natural && capabilities.cloud && !capabilities.negative_prompt} />
   <small id="negative-binding-note" hidden={natural || !state.backends.length || capabilities.negative_prompt || capabilities.cloud}>{t('当前生图 API 未绑定负向输入，请保持为空，或在生图 API 设置中绑定。')}</small>
 </div>

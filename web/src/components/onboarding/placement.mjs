@@ -7,12 +7,15 @@ const distance = (a, b) => Math.hypot(Math.max(a.x - right(b), b.x - right(a), 0
 
 /**
  * @typedef {{ x: number, y: number, width: number, height: number }} Rect
- * @param {{ viewport: Rect, card: { width: number, height: number }, targets?: Rect[], controls?: Rect[], bottomInset?: number }} input
+ * @typedef {{ top?: number, right?: number, bottom?: number, left?: number }} Insets
+ * @param {{ viewport: Rect, card: { width: number, height: number }, targets?: Rect[], controls?: Rect[], bottomInset?: number, insets?: Insets }} input
  */
-export function placeGuide({ viewport, card, targets = [], controls = [], bottomInset = 0 }) {
-  const minX = viewport.x + 12, minY = viewport.y + 12;
-  const maxX = right(viewport) - card.width - 12;
-  const maxY = bottom(viewport) - bottomInset - card.height - 12;
+export function placeGuide({ viewport, card, targets = [], controls = [], bottomInset = 0, insets = {} }) {
+  const safeTop = Math.max(0, insets.top ?? 0), safeRight = Math.max(0, insets.right ?? 0);
+  const safeBottom = Math.max(0, insets.bottom ?? 0), safeLeft = Math.max(0, insets.left ?? 0);
+  const minX = viewport.x + Math.max(12, safeLeft), minY = viewport.y + Math.max(12, safeTop);
+  const maxX = right(viewport) - card.width - Math.max(12, safeRight);
+  const maxY = bottom(viewport) - Math.max(bottomInset, safeBottom) - card.height - 12;
   const fit = (x, y) => ({ x: clamp(x, minX, maxX), y: clamp(y, minY, maxY), ...card });
   const fallback = fit(viewport.x + (viewport.width - card.width) / 2, maxY);
   // Prefer a button over a surrounding form; large regions remain highlighted.

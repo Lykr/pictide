@@ -206,5 +206,7 @@
   "慢": "Slow",
   "适中": "Normal",
   "快": "Fast",
-  "查看这张图片": "View this image"
+  "查看这张图片": "View this image",
+  "正在保存…": "Saving…",
+  "读取模型": "Load models"
 }

@@ -25,7 +25,11 @@ export function createPromptSettings(api) {
     if (disposed) return;
     state.connections = rows;
     if (!state.loaded) select(rows[0]?.id || '__new__');
-    else state.account = rows.find(row => row.id === state.draft.id)?.account || null;
+    else {
+      const current = rows.find(row => row.id === state.draft.id);
+      if (state.draft.id !== '__new__' && !current && !state.dirty) select(rows[0]?.id || '__new__');
+      else state.account = current?.account || null;
+    }
     state.loaded = true; model.changed();
   }
   async function persist() {

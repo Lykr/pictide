@@ -58,21 +58,11 @@ function Choice({ id, label, value, onChange, options, disabled }: { id: string;
 function Field({ id, label, help, children }: { id: string; label: string; help?: string; children: ReactNode }) {
   return <div className="cooc-field"><div className="cooc-field-heading"><Label htmlFor={id}>{label}</Label>{help && <HelpTip text={help} />}</div>{children}</div>;
 }
-function usePromptsVisible() {
-  const [visible, setVisible] = useState(() => window.location.hash === "#prompts");
-  useEffect(() => {
-    const update = () => setVisible(window.location.hash === "#prompts");
-    window.addEventListener("hashchange", update);
-    return () => window.removeEventListener("hashchange", update);
-  }, []);
-  return visible;
-}
-function FixedTags({ label, values, onChange, disabled, positive = false }: { label: string; values: string[]; onChange: (values: string[]) => void; disabled: boolean; positive?: boolean }) {
+function FixedTags({ label, values, onChange, disabled, visible, positive = false }: { label: string; values: string[]; onChange: (values: string[]) => void; disabled: boolean; visible: boolean; positive?: boolean }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [origins, setOrigins] = useState<Map<string, boolean>>(new Map());
   const [originError, setOriginError] = useState(false);
-  const visible = usePromptsVisible();
   const { matches, error, loading } = useVocabularySearch(query, open && visible && !disabled);
   useErrorNotice(error ? `${t("词库暂不可用，仍可输入提示词并回车添加")} · ${error}` : "", { id: "preset-tag-search", visible: visible && open });
   useErrorNotice(originError ? t("词库识别暂不可用，尚未确定来源；编辑词项可重试") : "", { id: "preset-tag-origin", visible });
@@ -145,7 +135,7 @@ function FixedTags({ label, values, onChange, disabled, positive = false }: { la
   </section>;
 }
 
-export function EditorWorkspace() {
+export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
   const application = useApplication(), appState = useModel(application.model);
   const [previewBackend, setPreviewBackend] = useState("");
   const [tab, setTab] = useState("library");
@@ -180,10 +170,13 @@ export function EditorWorkspace() {
   const [maxSteps, setMaxSteps] = useState(100);
   const [result, setResult] = useState<Result | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const visible = usePromptsVisible();
+  const librarySignature = useRef("");
   useErrorNotice(notice, { id: "preset-operation", visible });
   useErrorNotice(libraryError, { id: "preset-library", visible });
   useErrorNotice(tagError, { id: "preset-tags", visible: visible && tab === "library", retry: () => setRefresh(value => value + 1) });
+  useEffect(() => {
+    if (previewBackend && !appState.backends.some((item: any) => item.id === previewBackend)) setPreviewBackend("");
+  }, [appState.backends, previewBackend]);
   const previewConfig = JSON.stringify(appState.backends.find((item: any) => item.id === previewBackend));
   useEffect(() => { setResult(null); }, [JSON.stringify(preset.document), previewConfig]);
   useEffect(() => {
@@ -217,7 +210,10 @@ export function EditorWorkspace() {
     Promise.all([api<{ presets: { id: string; name: string }[] }>("/api/candidate/presets"), api<Record<string, unknown>>("/api/candidate/dataset"), api<{ preset_id: string }>("/api/settings/roam")]).then(async ([listing, info, settings]) => {
       if (!active) return;
       setPresets(listing.presets);
-      if (libraryLoad === libraryRequest.current) updateDataset(info);
+      if (libraryLoad === libraryRequest.current) {
+        updateDataset(info);
+        if (!librarySignature.current) librarySignature.current = JSON.stringify([null, info.source, info.status, info.min_cooccurrence, info.tag_count, info.relation_count]);
+      }
       const selected = listing.presets.find(item => item.id === settings.preset_id) ?? listing.presets[0];
       const initial = selected ? await api<Preset>(`/api/candidate/presets/${encodeURIComponent(selected.id)}`) : { id: "", name: t("新预设"), document: { ...defaults } };
       if (active && presetLoad === presetRequest.current) { loadPreset(initial); setLoaded(true); }
@@ -233,7 +229,13 @@ export function EditorWorkspace() {
   }, [query, page, refresh]);
   useEffect(() => {
     const abort = new AbortController();
-    api<LibraryListing>("/api/candidate/library", { signal: abort.signal }).then(setLibrary)
+    api<LibraryListing>("/api/candidate/library", { signal: abort.signal }).then(listing => {
+      setLibrary(listing);
+      setDataset(info => {
+        if (info.status || info.source) librarySignature.current = JSON.stringify([listing.selected, info.source, info.status, info.min_cooccurrence, info.tag_count, info.relation_count]);
+        return info;
+      });
+    })
       .catch(error => { if (!abort.signal.aborted) setLibraryError(message(error)); });
     return () => abort.abort();
   }, []);
@@ -242,7 +244,14 @@ export function EditorWorkspace() {
     const listing = await api<LibraryListing>("/api/candidate/library");
     const info = await api<Record<string, unknown>>("/api/candidate/dataset");
     if (request !== libraryRequest.current) return;
-    setLibrary(listing); updateDataset(info); setPage(1); setTags({ tags: [], total: 0, page: 1, page_size: DEFAULT_PAGE_SIZE });
+    const signature = JSON.stringify([listing.selected, info.source, info.status, info.min_cooccurrence, info.tag_count, info.relation_count]);
+    setLibrary(listing);
+    if (librarySignature.current && librarySignature.current === signature) {
+      setDataset(info);
+      return;
+    }
+    librarySignature.current = signature;
+    updateDataset(info); setPage(1); setTags({ tags: [], total: 0, page: 1, page_size: DEFAULT_PAGE_SIZE });
     setRefresh(value => value + 1); setLibraryRevision(value => value + 1); setResult(null);
   };
   useEffect(() => {
@@ -340,7 +349,10 @@ export function EditorWorkspace() {
     try {
       const draft = withCooccurrenceFloor(preset, cooccurrenceFloor.current);
       setPreset(draft); validate(draft);
-      const next = await api<Result>("/api/candidate/generate", { method: "POST", body: JSON.stringify({ backend_id: previewBackend || undefined, preset_id: draft.id || "draft", document: draft.document, mode, seed, sequence_step: mode === "sequence" ? step : 0, max_steps: maxSteps }) });
+      if (mode !== "random_each_run" && (!Number.isSafeInteger(seed) || seed < 0)) throw new Error(tr`${t("提示词种子")} 需要有效数值。`);
+      if (mode === "sequence" && (!Number.isSafeInteger(step) || step < 0 || step > 1000)) throw new Error(tr`${t("帧序号")} 需要有效数值。`);
+      if (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1000000) throw new Error(tr`${t("搜索上限")} 需要有效数值。`);
+      const next = await api<Result>("/api/candidate/generate", { method: "POST", body: JSON.stringify({ backend_id: previewBackend || undefined, preset_id: draft.id || "draft", document: draft.document, mode, seed: mode === "random_each_run" ? 0 : seed, sequence_step: mode === "sequence" ? step : 0, max_steps: maxSteps }) });
       setResult(next);
       if (mode !== "random_each_run") setSeed(counterAfter(mode === "sequence" ? next.sequence?.seed ?? seed : next.seed, seedControl, Number.MAX_SAFE_INTEGER));
       if (mode === "sequence") setStep(counterAfter(step, stepControl, 1000));
@@ -402,7 +414,7 @@ export function EditorWorkspace() {
         </section>
         {tab === "settings" ? <form className="cooc-settings" onSubmit={event => { event.preventDefault(); save(); }}>
           <section className="cooc-positive-settings" aria-label={t("正向生成")}>
-            <FixedTags key={`positive:${libraryRevision}`} positive label={t("固定正向词")} values={preset.document.base_positive} disabled={busy} onChange={values => update("base_positive", values)} />
+            <FixedTags key={`positive:${libraryRevision}`} positive label={t("固定正向词")} values={preset.document.base_positive} disabled={busy} visible={visible} onChange={values => update("base_positive", values)} />
             <div className="cooc-section-heading"><h2>{t("共现扩展")}</h2><HelpTip text={t("根据标签共同出现的情况扩展正向提示词。统计相关不保证画面协调。")} /></div>
             <div className="cooc-number-grid">
               {numberField("min_tags", t("标签数量下限"), t("在上下限之间等概率抽取目标数量；无法达到时返回已生成的内容。"), 1, 1000)}
@@ -425,7 +437,7 @@ export function EditorWorkspace() {
               <HelpTip text={t("用于生图；共现扩展跳过同名词，不参与 PMI 计算。")} />
             </div>
             <CollapsibleContent forceMount className="data-[state=closed]:hidden">
-              <FixedTags key={`negative:${libraryRevision}`} label={t("固定负向词")} values={preset.document.base_negative} disabled={busy} onChange={values => update("base_negative", values)} />
+              <FixedTags key={`negative:${libraryRevision}`} label={t("固定负向词")} values={preset.document.base_negative} disabled={busy} visible={visible} onChange={values => update("base_negative", values)} />
             </CollapsibleContent>
           </Collapsible>
           <button type="submit" hidden />
@@ -443,16 +455,16 @@ export function EditorWorkspace() {
             </div>
             {mode !== "random_each_run" && <div className="cooc-preview-parameters">
               <div className="cooc-preview-parameter-group">
-                <Field id="cooc-preview-seed" label={t("提示词种子")}><Input id="cooc-preview-seed" aria-label={t("预览提示词种子")} type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1} value={seed} disabled={busy} onChange={event => setSeed(event.target.valueAsNumber)} /></Field>
+                <Field id="cooc-preview-seed" label={t("提示词种子")}><Input id="cooc-preview-seed" aria-label={t("预览提示词种子")} type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1} value={Number.isNaN(seed) ? "" : seed} disabled={busy} onChange={event => setSeed(event.target.valueAsNumber)} /></Field>
                 <Field id="cooc-preview-seed-control" label={t("种子生成后")}><Choice id="cooc-preview-seed-control" label={t("预览种子生成后")} value={seedControl} onChange={setSeedControl} options={controlOptions} disabled={busy} /></Field>
               </div>
               {mode === "sequence" && <div className="cooc-preview-parameter-group">
-                <Field id="cooc-preview-step" label={t("帧序号")}><Input id="cooc-preview-step" aria-label={t("预览帧序号")} type="number" min={0} max={1000} step={1} value={step} disabled={busy} onChange={event => setStep(event.target.valueAsNumber)} /></Field>
+                <Field id="cooc-preview-step" label={t("帧序号")}><Input id="cooc-preview-step" aria-label={t("预览帧序号")} type="number" min={0} max={1000} step={1} value={Number.isNaN(step) ? "" : step} disabled={busy} onChange={event => setStep(event.target.valueAsNumber)} /></Field>
                 <Field id="cooc-preview-step-control" label={t("帧序号生成后")}><Choice id="cooc-preview-step-control" label={t("预览帧序号生成后")} value={stepControl} onChange={setStepControl} options={controlOptions} disabled={busy} /></Field>
               </div>}
             </div>}
             <CollapsibleContent>
-              <div className="cooc-preview-search"><Field id="cooc-preview-max-steps" label={t("搜索上限")} help={t("所有模式共用的搜索步数上限。达到上限时返回已生成的提示词。") }><Input id="cooc-preview-max-steps" aria-label={t("预览搜索上限")} type="number" min={1} max={1000000} value={maxSteps} step={1} disabled={busy} onChange={event => setMaxSteps(event.target.valueAsNumber)} /></Field></div>
+              <div className="cooc-preview-search"><Field id="cooc-preview-max-steps" label={t("搜索上限")} help={t("所有模式共用的搜索步数上限。达到上限时返回已生成的提示词。") }><Input id="cooc-preview-max-steps" aria-label={t("预览搜索上限")} type="number" min={1} max={1000000} value={Number.isNaN(maxSteps) ? "" : maxSteps} step={1} disabled={busy} onChange={event => setMaxSteps(event.target.valueAsNumber)} /></Field></div>
             </CollapsibleContent>
           </Collapsible>
           {result ? <section className="cooc-preview-results" aria-label={t("预览结果")}>

@@ -3,6 +3,7 @@ import { useErrorNotice } from "./notifications";
 import { notifySuccess } from "../shared/notifications.mjs";
 import { t, tr, locale, messageKey } from "../i18n/index.mjs";
 import { useEffect, useRef, useState } from "react";
+import { useApplication, useModel } from "../shared/application-context";
 import { Eye, LoaderCircle, RotateCcw } from "lucide-react";
 import { HelpTip, IconButton } from "./actions";
 import { PageControls } from "./page-controls";
@@ -39,6 +40,8 @@ const timeLabel = (value: string | null) => {
 };
 
 export function PreferenceActions() {
+  const app = useApplication(), appState = useModel(app.model);
+  const active = appState.view === "settings" && appState.settingsSection === "user-data";
   const [viewOpen, setViewOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [result, setResult] = useState<PreferencesResult | null>(null);
@@ -80,6 +83,13 @@ export function PreferenceActions() {
       window.removeEventListener("hashchange", navigate);
     };
   }, []);
+  useEffect(() => {
+    if (active) return;
+    generation.current += 1;
+    readAbort.current?.abort();
+    setLoading(false); setViewOpen(false); setResetOpen(false);
+    setError("");
+  }, [active]);
 
   const load = async (page: number, reset = false) => {
     errorRetry.current = () => void load(page, reset);

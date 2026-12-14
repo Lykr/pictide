@@ -90,8 +90,8 @@ function ViewerContent(props: GeneratedViewerProps & { item: GeneratedArtifact }
   const entryRef = useRef<HTMLButtonElement>(null);
   const exitRef = useRef<HTMLButtonElement>(null);
   const viewerRef = useRef<ReturnType<typeof createImmersiveViewer> | null>(null);
-  const latest = useRef(props);
-  latest.current = props;
+  const latest = useRef({ ...props, busy });
+  latest.current = { ...props, busy };
   const [immersive, setImmersive] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [waitingOlder, setWaitingOlder] = useState<string | null>(null);
@@ -113,14 +113,17 @@ function ViewerContent(props: GeneratedViewerProps & { item: GeneratedArtifact }
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
 
+  const wasLoadingMore = useRef(false);
   useEffect(() => {
+    const finishedLoading = wasLoadingMore.current && !loadingMore;
+    wasLoadingMore.current = loadingMore;
     const anchor = pendingOlder.current;
     if (!anchor) return;
     if (item.id !== anchor || error) { pendingOlder.current = null; setWaitingOlder(null); return; }
     const next = generatedNeighbour(items, anchor, "older");
     if (next) {
       pendingOlder.current = null; setWaitingOlder(null); onActiveChange(next);
-    } else if (!loadingMore && !hasMore) { pendingOlder.current = null; setWaitingOlder(null); }
+    } else if (!loadingMore && (!hasMore || finishedLoading)) { pendingOlder.current = null; setWaitingOlder(null); }
   }, [items, item.id, loadingMore, hasMore, error, onActiveChange]);
 
   useEffect(() => {

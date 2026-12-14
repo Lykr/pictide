@@ -49,5 +49,6 @@
   "配置的端口未提供可识别的 ComfyUI 服务。": "The configured port does not provide a recognizable ComfyUI service",
   "配置的端口未返回 ComfyUI 系统信息。": "The configured port does not return ComfyUI system information",
   "本次运行：{status}": "This session: {status}",
-  "读取启停设置失败。": "Could not read startup settings."
+  "读取启停设置失败。": "Could not read startup settings.",
+  "正在读取…": "Loading…"
 }

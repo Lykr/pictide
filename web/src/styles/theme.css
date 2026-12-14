@@ -204,7 +204,8 @@ body { position: fixed; inset: 0; }
 
 /* Keep Luma visuals; use a finger-sized target on phones and touch devices. */
 @media (max-width: 640px), (max-width: 900px) and (max-height: 500px), (pointer: coarse) {
-  [data-slot=button], [data-slot=toggle], [data-slot=toggle-group-item],
+  [data-slot=button], [data-slot=alert-dialog-action], [data-slot=alert-dialog-cancel],
+  [data-slot=toggle], [data-slot=toggle-group-item],
   [data-slot=tabs-trigger], [data-slot=select-trigger] { min-height: 44px; min-width: 44px; touch-action: manipulation; }
   [data-slot=input], [data-slot=input-group], [data-slot=input-group-control] { min-height: 44px; }
   input:not([type=checkbox]):not([type=radio]), textarea, [data-slot=command-input] { font-size: 16px; }
@@ -213,9 +214,14 @@ body { position: fixed; inset: 0; }
   [data-slot=popover-content] { max-width: calc(100vw - 24px); max-height: var(--radix-popover-content-available-height, 80dvh); overflow-y: auto; overscroll-behavior: contain; }
   [data-slot=select-content] { max-width: calc(100vw - 24px); }
   [data-slot=select-item] { white-space: normal; overflow-wrap: anywhere; }
-  [data-slot=dialog-content] { max-width: calc(100vw - 24px); padding: 16px; }
   .field-label, .field-caption { flex-wrap: wrap; }
   label:has([data-slot=checkbox]) { min-height: 44px; display: flex; align-items: center; }
+}
+@media (max-width: 640px) {
+  [data-slot=dialog-content] { max-width: calc(100vw - 24px); padding: 16px; }
+}
+@media (max-width: 900px) and (max-height: 500px) {
+  [data-slot=dialog-content] { padding: 16px; }
 }
 @media (max-width: 640px), (max-width: 900px) and (max-height: 500px) {
   .workspace-content { padding: 12px; }

@@ -13,7 +13,7 @@ type PageControlsProps = {
 /** Shared numbered pagination; fetching and list state stay with each view. */
 export function PageControls({ label, page, totalPages, loading = false, onPageChange }: PageControlsProps) {
   const [draft, setDraft] = useState(String(page));
-  useEffect(() => { setDraft(String(page)); }, [page]);
+  useEffect(() => { if (!loading) setDraft(String(page)); }, [page, loading]);
   const navigate = (target: number) => {
     setDraft(String(target));
     if (target !== page) onPageChange(target);

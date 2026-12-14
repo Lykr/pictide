@@ -31,9 +31,10 @@ export function createRoamScroll() {
     while (items[lastReady + 1]?.ready) lastReady++;
     const limit = centerOffset(items[lastReady]);
     offset = Math.min(offset, Math.max(limit, offset + Math.max(0, seconds) * drift));
-    const waiting = offset <= limit;
-    velocity = waiting ? 0 : drift;
-    if (waiting) cruise = null;
+    const stopped = offset <= limit;
+    const waiting = stopped && lastReady === items.length - 1;
+    velocity = stopped ? 0 : drift;
+    if (stopped) cruise = null;
     else if (!cruise || cruise.to !== limit || cruise.velocity !== drift) {
       cruise = { revision: ++animationRevision, from: offset, to: limit, velocity: drift, endVelocity: drift,
         duration: (limit - offset) / drift, elapsed: 0 };
@@ -58,7 +59,7 @@ export function createRoamScroll() {
   return {
     snapshot,
     layout(next, width, initialId, gap = 12, origin = 0) {
-      const previousOffset = offset, pivot = itemAtCenter(), previous = pivot ? offset + pivot.left : 0;
+      const previousOffset = offset, pivot = itemAtCenter(), previous = pivot ? offset + pivot.center : 0;
       const previousViewport = viewport;
       let left = origin;
       items = next.map(item => {
@@ -71,7 +72,7 @@ export function createRoamScroll() {
       if (!initialized || !pivot || !find(pivot.id)) {
         const initial = find(initialId) || items[0];
         offset = centerOffset(initial); initialized = true;
-      } else offset = previous - find(pivot.id).left + (viewport - previousViewport) / 2;
+      } else offset = previous - find(pivot.id).center + (viewport - previousViewport) / 2;
       if (Math.abs(offset - previousOffset) > 1e-5) cruise = null;
       if (motion) {
         const target = find(motion.id);

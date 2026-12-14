@@ -19,7 +19,12 @@ export function notify(message, options = {}) {
   const kind = options.kind || 'info';
   const id = options.id || `${kind}:${text}`;
   const existing = notices.find(item => item.id === id);
-  if (existing?.open && existing.kind === kind && notificationText(existing.message) === text) return id;
+  if (existing?.open && existing.kind === kind && notificationText(existing.message) === text) {
+    if (existing.action === options.action) return id;
+    notices = notices.map(item => item === existing ? { ...item, message, action: options.action } : item);
+    publish();
+    return id;
+  }
   const duration = options.duration ?? (kind === 'error' || kind === 'warning' ? 10000 : 4500);
   notices = [{ id, sequence: ++sequence, message, kind, action: options.action, duration, open: true },
     ...notices.filter(item => item.id !== id)].slice(0, 3);

@@ -1,8 +1,8 @@
 /* Guide geometry follows component refs; the spotlight remains click-through. */
-.guide-layer { position: fixed; inset: 0; z-index: 900; pointer-events: none; }
+.guide-layer { position: fixed; inset: 0; z-index: 45; padding: var(--safe-area-top) var(--safe-area-right) var(--safe-area-bottom) var(--safe-area-left); pointer-events: none; }
 .guide-spotlight { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0.24; pointer-events: none; }
 .guide-focus { position: fixed; border: 3px solid var(--primary); border-radius: var(--radius-lg); box-shadow: 0 0 0 3px var(--background), 0 0 0 6px color-mix(in oklch, var(--primary) 60%, transparent); pointer-events: none; }
-.guide-card { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(360px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 8px 32px #0003; pointer-events: auto; }
+.guide-card { position: fixed; left: 50%; bottom: max(12px, var(--safe-area-bottom)); transform: translateX(-50%); width: min(360px, calc(100vw - 24px - var(--safe-area-left) - var(--safe-area-right))); max-height: calc(100dvh - 24px - var(--safe-area-top) - var(--safe-area-bottom)); overflow: auto; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 8px 32px #0003; pointer-events: auto; }
 .guide-card[data-guide-status=invite], .guide-card[data-guide-status=resume] { width: min(440px, calc(100vw - 24px)); }
 .guide-heading { display: flex; align-items: center; gap: 8px; min-height: 20px; margin-bottom: 8px; color: var(--muted-foreground); font-size: 12px; font-weight: 500; }
 .guide-heading > span { flex: 1; }

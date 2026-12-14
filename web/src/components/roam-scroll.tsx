@@ -21,9 +21,10 @@ export function RoamScroll({ artifacts, currentId, active, speed, busy, blurred 
   const viewport = useRef<HTMLDivElement>(null), track = useRef<HTMLDivElement>(null);
   const motion = useMemo(() => createRoamScroll(), []);
   const loaded = useRef(new Map<string, Loaded>());
+  const failed = useRef(new Set<string>());
   const geometry = useRef(new Map<string, Loaded>());
   const anchor = useRef<{ id: string; left: number } | null>(null);
-  const markerPositions = useRef(new Map<string, number>());
+  const markers = useRef<{ marker: HTMLElement; left: number; width: number }[]>([]);
   const reported = useRef('');
   const requested = useRef('');
   const measured = useRef(false);
@@ -71,17 +72,18 @@ export function RoamScroll({ artifacts, currentId, active, speed, busy, blurred 
       animation.current.paint(snapshot, clock.current || performance.now(), latest.current.busy || document.hidden);
     }
     if (viewport.current) {
-      viewport.current.dataset.focus = snapshot.focus ?? '';
-      viewport.current.dataset.moving = String(snapshot.moving);
-      viewport.current.dataset.offset = String(snapshot.offset);
-      for (const marker of viewport.current.querySelectorAll<HTMLElement>('[data-liked-marker]')) {
-        const tile = marker.parentElement!;
-        const id = tile.dataset.artifactId!;
-        if (!markerPositions.current.has(id)) {
-          const tileLeft = tile.offsetLeft + snapshot.offset;
-          markerPositions.current.set(id, Math.max(12, Math.min(tile.offsetWidth - 40, 12 - tileLeft)));
-        }
-        marker.style.left = `${markerPositions.current.get(id)}px`;
+      const focus = snapshot.focus ?? '';
+      const moving = String(snapshot.moving);
+      const offset = String(snapshot.offset);
+      if (viewport.current.dataset.focus !== focus) viewport.current.dataset.focus = focus;
+      if (viewport.current.dataset.moving !== moving) viewport.current.dataset.moving = moving;
+      if (viewport.current.dataset.offset !== offset) viewport.current.dataset.offset = offset;
+      for (const { marker, left: displayLeft, width: displayWidth } of markers.current) {
+        const tileLeft = displayLeft + snapshot.offset;
+        const maxLeft = Math.max(12, displayWidth - 40);
+        const left = tileLeft + displayWidth <= 0 ? 12 : Math.round(Math.max(12, Math.min(maxLeft, 12 - tileLeft)));
+        const next = `${left}px`;
+        if (marker.style.left !== next) marker.style.left = next;
       }
     }
     const pixels = loaded.current.get(snapshot.focus ?? '');
@@ -124,8 +126,15 @@ export function RoamScroll({ artifacts, currentId, active, speed, busy, blurred 
     const ids = new Set(pictures.map(item => item.id));
     const retained = new Set(artifacts.map(item => item.id));
     for (const id of geometry.current.keys()) if (!retained.has(id)) geometry.current.delete(id);
-    for (const id of loaded.current.keys()) if (!ids.has(id)) { loaded.current.delete(id); markerPositions.current.delete(id); }
-    for (const item of pictures) if (item.feedback !== 1) markerPositions.current.delete(item.id);
+    for (const id of loaded.current.keys()) if (!ids.has(id)) loaded.current.delete(id);
+    for (const id of failed.current) if (!ids.has(id)) failed.current.delete(id);
+    const byId = new Map(pictures.map(item => [item.id, item]));
+    markers.current = viewport.current
+      ? Array.from(viewport.current.querySelectorAll<HTMLElement>('[data-liked-marker]'), marker => {
+          const item = byId.get(marker.parentElement?.dataset.artifactId ?? '');
+          return item ? { marker, left: item.displayLeft, width: item.displayWidth } : null;
+        }).filter((entry): entry is { marker: HTMLElement; left: number; width: number } => entry !== null)
+      : [];
     paint(motion.layout(pictures.map(item => ({ id: item.id, width: item.displayWidth, ready: loaded.current.has(item.id) })), size.width, currentId, 12, origin));
   }, [pictures, origin, size.width, size.height, active]);
   useLayoutEffect(() => app.bindScroll({
@@ -148,7 +157,7 @@ export function RoamScroll({ artifacts, currentId, active, speed, busy, blurred 
       if (measured.current) {
         const snapshot = advance(time);
         paint(snapshot);
-        if ('waiting' in snapshot && snapshot.waiting) more('newer');
+        if ('waiting' in snapshot && snapshot.waiting && snapshot.focus === latest.current.artifacts[0]?.id) more('newer');
       }
       frame = requestAnimationFrame(animate);
     };
@@ -164,11 +173,12 @@ export function RoamScroll({ artifacts, currentId, active, speed, busy, blurred 
         onClick={() => { advance(performance.now()); app.pauseScroll(); motion.select(item.id); paint(); }}>
         <ScrollPrivacyImage src={`/api/artifacts/${encodeURIComponent(item.id)}/image`} height={item.displayHeight} blurred={blurred}
           onLoad={image => {
+            failed.current.delete(item.id);
             loaded.current.set(item.id, { width: image.naturalWidth, height: image.naturalHeight });
             geometry.current.set(item.id, { width: image.naturalWidth, height: image.naturalHeight });
             setLoadVersion(version => version + 1);
-          }} onError={() => app.scrollImageFailed(item.id)} />
-        {!loaded.current.has(item.id) && <span className="roam-scroll-loading" aria-label={t('正在读取图片…')}><LoaderCircle aria-hidden="true" /></span>}
+          }} onError={() => { failed.current.add(item.id); setLoadVersion(version => version + 1); app.scrollImageFailed(item.id); }} />
+        {!loaded.current.has(item.id) && !failed.current.has(item.id) && <span className="roam-scroll-loading" aria-label={t('正在读取图片…')}><LoaderCircle aria-hidden="true" /></span>}
         {item.feedback === 1 && <span className="roam-scroll-liked" data-liked-marker aria-label={t('已喜欢')}><Heart aria-hidden="true" /></span>}
       </button>)}
     </div>

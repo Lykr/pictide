@@ -155,3 +155,22 @@ test('reserving offscreen leading space keeps coordinates and seek trajectory un
   assert.equal(after.velocity, before.velocity);
   assert.equal(after.animation.revision, before.animation.revision);
 });
+
+test('resizing the viewport keeps the centered picture centered instead of jumping to a neighbor', () => {
+  const scroll = createRoamScroll();
+  scroll.layout(pictures([792, 792, 792]), 1920, '1');
+  assert.equal(scroll.snapshot().focus, '1');
+  scroll.layout(pictures([357, 357, 357]), 1000, '1');
+  assert.equal(scroll.snapshot().focus, '1');
+  assert.equal(scroll.snapshot().offset, 500 - (357 + 12 + 357 / 2));
+});
+
+test('stopping before an undecoded middle picture does not request generation at the end', () => {
+  const scroll = createRoamScroll();
+  const items = pictures([300, 300, 300]);
+  items[1].ready = false;
+  scroll.layout(items, 600, '0');
+  const stopped = scroll.tick(1, true, 'normal');
+  assert.equal(stopped.focus, '0');
+  assert.equal(stopped.waiting, false);
+});

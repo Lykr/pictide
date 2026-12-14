@@ -5,8 +5,8 @@ import { ApiSettings } from './features/api-settings';
 import { RoamSettings } from './features/roam-settings';
 import { HistorySettings } from './features/history-settings';
 import { ImageToolbar } from "./components/image-toolbar";
-import { t, tr } from './i18n/index.mjs';
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { t, tr, snapshot as languageSnapshot, subscribe as subscribeLanguage } from './i18n/index.mjs';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { publishUiState } from "./shared/ui-state.mjs";
 import { uiTarget } from "./shared/ui-targets";
 import { EditorWorkspace } from "./editor";
@@ -29,8 +29,13 @@ import { Toggle } from "./components/ui/toggle";
 import "./styles/theme.css";
 import "./styles/feed.css";
 
+const MemoView = memo(function MemoView<P extends object>({ Component, lang: _lang, ...props }: { Component: ComponentType<P>; lang: string } & P) {
+  return <Component {...(props as P)} />;
+}) as <P extends object>(props: { Component: ComponentType<P>; lang: string } & P) => React.ReactElement;
+
 // Views stay mounted so navigation preserves local drafts and disclosure state.
 export function FeedShell({ themeError = "" }: { themeError?: string }) {
+  const lang = useSyncExternalStore(subscribeLanguage, languageSnapshot);
   const targets = useMemo(() => Object.fromEntries([
     "app.navigation", "nav.liked", "roam.pending", "roam.privacy", "roam.privacy.immersive", "roam.start", "roam.image", "roam.like", "roam.next",
   ].map(name => [name, uiTarget(name === "roam.privacy.immersive" ? "roam.privacy" : name)])), []);
@@ -40,14 +45,23 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
   const setPrivacyBlur = (value: boolean) => app.setPrivacy("feed", value);
   useEffect(() => publishUiState({ roamPrivacy: privacyBlur }), [privacyBlur]);
   const refs = useRef<Record<string, any>>({});
+  const [likedPrivacyHost, setLikedPrivacyHost] = useState<HTMLSpanElement | null>(null);
   const settingsNavigation = useRef<HTMLDivElement>(null);
   const settingsNavigationLabel = t('设置分类');
-  const ref = useMemo(() => Object.fromEntries(['image', 'card', 'stage', 'toolbar', 'immersiveEntry', 'immersiveExit', 'options', 'privacy', 'immersivePrivacy', 'liked', 'likedPrivacy', 'feedback'].map(key => [key, (node: HTMLElement | null) => { refs.current[key] = node; }])), []);
+  const ref = useMemo(() => Object.fromEntries(['image', 'card', 'stage', 'toolbar', 'immersiveEntry', 'immersiveExit', 'options', 'privacy', 'immersivePrivacy', 'liked', 'likedPrivacy', 'feedback'].map(key => [key, (node: HTMLElement | null) => {
+    refs.current[key] = node;
+    if (key === 'likedPrivacy') setLikedPrivacyHost(node as HTMLSpanElement | null);
+  }])), []);
+  const privacyRef = useCallback((node: HTMLButtonElement | null) => { ref.privacy(node); targets["roam.privacy"](node); }, [ref, targets]);
+  const immersivePrivacyRef = useCallback((node: HTMLButtonElement | null) => { ref.immersivePrivacy(node); targets["roam.privacy.immersive"](node); }, [ref, targets]);
+  const stageRef = useCallback((node: HTMLDivElement | null) => { ref.stage(node); targets["roam.image"](node); }, [ref, targets]);
   useLayoutEffect(() => app.mount(refs.current), [app]);
   useLayoutEffect(() => {
     const list = settingsNavigation.current;
     if (state.view !== 'settings' || !list) return;
+    let active = true;
     const reveal = () => {
+      if (!active) return;
       const selected = list.querySelector<HTMLElement>('[data-state=active]');
       if (!selected) return;
       const frame = list.getBoundingClientRect(), tab = selected.getBoundingClientRect();
@@ -56,9 +70,12 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
       else if (tab.right > frame.right - 4) list.scrollLeft += tab.right - frame.right + 4;
     };
     reveal();
+    const frame = requestAnimationFrame(reveal);
+    void document.fonts?.ready.then(reveal);
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
-    return () => observer.disconnect();
+    for (const tab of list.querySelectorAll<HTMLElement>('[role=tab]')) observer.observe(tab);
+    return () => { active = false; cancelAnimationFrame(frame); observer.disconnect(); };
   }, [state.view, state.settingsSection, settingsNavigationLabel]);
   useEffect(() => {
     if (!state.feedbackNotice || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -106,7 +123,7 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 </div>
 <div className="roam-heading-actions">
 <span id="liked-privacy-controls" hidden={state.view !== "liked"} ref={ref.likedPrivacy} />
-<span id="roam-options-controls" className="inline-flex items-center gap-1" hidden={state.view !== "feed"}><RoamPlaybackButton /><Toggle id="roam-privacy" ref={node => { ref.privacy(node); targets["roam.privacy"](node); }} size="sm" className="size-8 p-0" pressed={privacyBlur} onPressedChange={setPrivacyBlur} aria-label={tr`${privacyLabel} · 空格`} aria-keyshortcuts="Space" aria-controls="image-card" data-tooltip={tr`${privacyLabel} · 空格。刷新页面后默认开启。`}>
+<span id="roam-options-controls" className="inline-flex items-center gap-1" hidden={state.view !== "feed"}><RoamPlaybackButton /><Toggle id="roam-privacy" ref={privacyRef} size="sm" className="size-8 p-0" pressed={privacyBlur} onPressedChange={setPrivacyBlur} aria-label={tr`${privacyLabel} · 空格`} aria-keyshortcuts="Space" aria-controls="image-card" data-tooltip={tr`${privacyLabel} · 空格。刷新页面后默认开启。`}>
 {privacyBlur ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
 </Toggle><IconButton id="roam-immersive" icon={Maximize} label={t("进入沉浸模式")} aria-controls="image-card" onClick={() => emitSignal("roam-options-close")} ref={ref.immersiveEntry} disabled={!artifact} aria-pressed={!!state.immersive} /><RoamOptions buttonRef={ref.options} /></span>
 </div>
@@ -123,12 +140,12 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 <RoamImmersiveLoading />
 <div className="immersive-actions" role="toolbar" aria-label={t("沉浸模式设置")}>
 <RoamPlaybackButton immersive />
-<Toggle id="roam-immersive-privacy" ref={node => { ref.immersivePrivacy(node); targets["roam.privacy.immersive"](node); }} size="sm" className="size-8 p-0" pressed={privacyBlur} onPressedChange={setPrivacyBlur} aria-label={tr`${privacyLabel} · 空格`} aria-keyshortcuts="Space" aria-controls="image-card" data-tooltip={tr`${privacyLabel} · 空格`}>
+<Toggle id="roam-immersive-privacy" ref={immersivePrivacyRef} size="sm" className="size-8 p-0" pressed={privacyBlur} onPressedChange={setPrivacyBlur} aria-label={tr`${privacyLabel} · 空格`} aria-keyshortcuts="Space" aria-controls="image-card" data-tooltip={tr`${privacyLabel} · 空格`}>
 {privacyBlur ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
 </Toggle>
 <IconButton id="roam-immersive-exit" icon={Minimize} label={t("退出沉浸模式")} ref={ref.immersiveExit} hidden={!state.immersive} />
 </div>
-<div className="image-stage" ref={node => { ref.stage(node); targets["roam.image"](node); }}>
+<div className="image-stage" ref={stageRef}>
 {state.roamDisplay.playback_style === 'scroll' && artifact ? <RoamScroll key={state.roamSession || 0} artifacts={state.artifacts} currentId={artifact.id} active={state.view === 'feed'} speed={state.roamDisplay.scroll_speed} busy={state.feedbackPending || state.gallery.loading} blurred={privacyBlur} /> : <div className="roam-single-image">
   <img id="main-image" alt={t("生成的图片")} draggable={false} ref={ref.image} src={artifact ? `/api/artifacts/${encodeURIComponent(artifact.id)}/image` : undefined} onLoad={app.imageLoaded} onError={app.imageFailed} />
   {privacyBlur && <span className="roam-privacy-wash" aria-hidden="true" />}
@@ -153,28 +170,28 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 </Card>}</RoamAnchors>
 
 {"\n      "}</section>
-{"\n      "}<section id="liked-view" hidden={state.view !== "liked"} ref={ref.liked}><GeneratedResults collection="liked" privacyHost={refs.current.likedPrivacy} /></section>
+{"\n      "}<section id="liked-view" hidden={state.view !== "liked"} ref={ref.liked}><MemoView Component={GeneratedResults} lang={lang} collection="liked" privacyHost={likedPrivacyHost} /></section>
 
 {"\n    "}<section id="compose" className="compose" hidden={state.view !== "generate"}>
-<GenerationForm />
-<GeneratedResults />
+<MemoView Component={GenerationForm} lang={lang} />
+<MemoView Component={GeneratedResults} lang={lang} />
 {"\n    "}</section>
 <section id="settings-view" className="settings-view" hidden={state.view !== "settings"}>
 <Tabs value={state.settingsSection} onValueChange={app.setSettingsSection}><TabsList ref={settingsNavigation} className="settings-navigation" aria-label={settingsNavigationLabel}>{[['general', '通用'], ['roam', '漫游'], ['backend', '生图 API'], ['llm', 'LLM API'], ['canvas', '画幅池'], ['user-data', '用户数据'], ['history', '历史']].map(([key, label]) => <TabsTrigger key={key} value={key} data-settings-section={key}>{t(label)}</TabsTrigger>)}</TabsList></Tabs>
 <div className="settings-content">
-<section id="settings-general" className="settings-category" hidden={state.settingsSection !== "general"}><GeneralSettings initialError={themeError} /></section>
-<section id="settings-backend" className="settings-category" hidden={state.settingsSection !== "backend"}><ApiSettings /></section>
-<section id="settings-canvas" className="settings-category" hidden={state.settingsSection !== "canvas"}><CanvasPools /></section>
-<section id="settings-llm" className="settings-category" hidden={state.settingsSection !== "llm"}><PromptSettings /></section>
-<section id="settings-roam" className="settings-category" hidden={state.settingsSection !== "roam"}><RoamSettings /></section>
-<section id="settings-user-data" className="settings-category" hidden={state.settingsSection !== "user-data"}><UserDataSettings /></section>
+<section id="settings-general" className="settings-category" hidden={state.settingsSection !== "general"}><MemoView Component={GeneralSettings} lang={lang} initialError={themeError} /></section>
+<section id="settings-backend" className="settings-category" hidden={state.settingsSection !== "backend"}><MemoView Component={ApiSettings} lang={lang} /></section>
+<section id="settings-canvas" className="settings-category" hidden={state.settingsSection !== "canvas"}><MemoView Component={CanvasPools} lang={lang} /></section>
+<section id="settings-llm" className="settings-category" hidden={state.settingsSection !== "llm"}><MemoView Component={PromptSettings} lang={lang} /></section>
+<section id="settings-roam" className="settings-category" hidden={state.settingsSection !== "roam"}><MemoView Component={RoamSettings} lang={lang} /></section>
+<section id="settings-user-data" className="settings-category" hidden={state.settingsSection !== "user-data"}><MemoView Component={UserDataSettings} lang={lang} /></section>
 <section id="settings-history" className="settings-category space-y-6" hidden={state.settingsSection !== "history"}>
-<HistorySettings />
+<MemoView Component={HistorySettings} lang={lang} />
 </section>
 
 </div>
 </section>
 </main>
-<div hidden={state.view !== "prompts"} className="contents"><EditorWorkspace /></div>
+<div hidden={state.view !== "prompts"} className="contents"><MemoView Component={EditorWorkspace} lang={lang} visible={state.view === "prompts"} /></div>
 </div>
 </div>; }

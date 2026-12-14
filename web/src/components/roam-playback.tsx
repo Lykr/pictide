@@ -96,6 +96,7 @@ export function RoamOptions({ buttonRef }: { buttonRef?: React.Ref<HTMLButtonEle
   const [draft, setDraft] = useState("8");
   const [saving, setSaving] = useState({ interval: false, choices: false });
   const intervalPending = useRef(false);
+  const saveChain = useRef<Promise<void>>(Promise.resolve());
   const [error, setError] = useState("");
   useErrorNotice(error, { id: "roam-options" });
   const dirty = useRef(false);
@@ -107,20 +108,31 @@ export function RoamOptions({ buttonRef }: { buttonRef?: React.Ref<HTMLButtonEle
     };
   }, []);
   useEffect(() => { if (!dirty.current) setDraft(String(settings.playback_interval_seconds)); }, [settings.playback_interval_seconds]);
-  const save = async (kind: "interval" | "choices", choices?: Partial<ModeChoices & DisplayChoices>) => {
-    if (kind === "interval" && (!ready || !dirty.current || intervalPending.current)) return;
-    setError("");
+  const save = (kind: "interval" | "choices", choices?: Partial<ModeChoices & DisplayChoices>) => {
+    if (kind === "interval" && (!ready || !dirty.current || intervalPending.current)) return Promise.resolve();
+    let patch: Record<string, unknown> | undefined;
     try {
-      const patch = kind === "interval" ? { playback_interval_seconds: playbackInterval(draft) } : choices;
-      if (kind === "interval") intervalPending.current = true;
-      setSaving(value => ({ ...value, [kind]: true }));
-      const data = await runUiCommand("roam-settings-save", patch);
-      if (kind === "interval") { dirty.current = false; setDraft(String(data.playback_interval_seconds)); }
-    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
-    finally {
-      if (kind === "interval") intervalPending.current = false;
-      setSaving(value => ({ ...value, [kind]: false }));
+      patch = kind === "interval" ? { playback_interval_seconds: playbackInterval(draft) } : choices;
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+      return Promise.resolve();
     }
+    if (kind === "interval") intervalPending.current = true;
+    const run = async () => {
+      setError("");
+      setSaving(value => ({ ...value, [kind]: true }));
+      try {
+        const data = await runUiCommand("roam-settings-save", patch);
+        if (kind === "interval") { dirty.current = false; setDraft(String(data.playback_interval_seconds)); }
+      } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+      finally {
+        if (kind === "interval") intervalPending.current = false;
+        setSaving(value => ({ ...value, [kind]: false }));
+      }
+    };
+    const next = saveChain.current.then(run, run);
+    saveChain.current = next;
+    return next;
   };
   return <Popover open={open} onOpenChange={next => {
     setOpen(next);

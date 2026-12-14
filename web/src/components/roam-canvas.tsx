@@ -20,7 +20,9 @@ export function RoamCanvas() {
   const immersive = useUiFact('roamImmersive', false);
   const root = useRef<HTMLElement>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => { setContainer(immersive ? root.current?.closest<HTMLElement>('.image-card') ?? null : null); }, [immersive]);
+  useLayoutEffect(() => {
+    setContainer(immersive ? root.current?.closest<HTMLElement>('.image-card') ?? document.getElementById('image-card') : null);
+  }, [immersive]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useErrorNotice(error, { id: 'roam-canvas' });

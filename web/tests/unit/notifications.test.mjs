@@ -50,3 +50,13 @@ test('dynamic text and retry actions retain their current values', async () => {
   notice.action.onClick();
   assert.equal(retries, 1);
 });
+
+test('coalesced notices update changed retry actions instead of keeping stale callbacks', async () => {
+  const store = await freshStore();
+  const retried = [];
+  store.notifyError('Restore failed', { id: 'liked-restore', action: { label: 'Retry', onClick: () => retried.push('a') } });
+  store.notifyError('Restore failed', { id: 'liked-restore', action: { label: 'Retry', onClick: () => retried.push('b') } });
+  assert.equal(store.notificationSnapshot().length, 1);
+  store.notificationSnapshot()[0].action.onClick();
+  assert.deepEqual(retried, ['b']);
+});

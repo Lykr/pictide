@@ -12,7 +12,7 @@ export async function copyText(text: string) {
   field.readOnly = true;
   field.tabIndex = -1;
   field.style.cssText = "position:fixed;inset:0 auto auto 0;width:1px;height:1px;opacity:0;font-size:16px";
-  (focused?.closest("[data-slot=dialog-content]") ?? document.body).append(field);
+  (focused?.closest("[data-slot=popover-content],[data-slot=dialog-content]") ?? document.body).append(field);
   try {
     field.select();
     field.setSelectionRange(0, text.length);

@@ -100,13 +100,13 @@ export function createGenerationController({ state, api, getRoamSettings, render
       const capabilities = backendCapabilities(backend);
       const natural = backend?.prompt_type === "natural_language";
       if (natural) generateFeedback.show("pending", t("正在准备提示词…"));
-      const seed = capabilities.cloud && !capabilities.seed ? -1 : Number(draft.seed);
-      if (!(capabilities.cloud && !capabilities.seed) && (!draft.seed.trim() || !Number.isSafeInteger(seed) || seed < -1)) throw new Error(t("种子须为 -1 或非负安全整数。"));
+      const seed = !capabilities.seed ? -1 : Number(draft.seed);
+      if (capabilities.seed && (!draft.seed.trim() || !Number.isSafeInteger(seed) || seed < -1)) throw new Error(t("种子须为 -1 或非负安全整数。"));
       const count = generationCount(draft.count);
       const repetitions = generationRepetitions(draft.repetitions);
       const automatic = draft.source === 'rules' && draft.automatic;
       const rule = automatic ? readRuleGeneration() : null;
-      const fromRules = draft.source === 'rules';
+      const fromRules = draft.source === 'rules' && !!model.data.report;
       const negative = !natural && capabilities.cloud && !capabilities.negative_prompt && !fromRules ? '' : draft.negative;
       if (!natural && !automatic && capabilities.cloud && negative.trim()) throw new Error(t('此生图 API 不支持负向提示词，请在候选预设中移除负向词，或改用手动正向提示词。'));
       const payload = { backend_id: draft.backendId, positive: draft.positive, negative, seed, count, repetitions,

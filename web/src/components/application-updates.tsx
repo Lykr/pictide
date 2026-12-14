@@ -7,7 +7,7 @@ import { ArrowUpToLine, Download, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "./ui/button";
 import { confirmAction } from "./confirm-action";
 import { useErrorNotice } from "./notifications";
-import { dismissNotification, notify } from "../shared/notifications.mjs";
+import { dismissNotification, notify, notifyError } from "../shared/notifications.mjs";
 import { t, messageKey } from "../i18n/index.mjs";
 
 type Status = {
@@ -69,20 +69,33 @@ export function ApplicationUpdates() {
   useEffect(() => {
     let mounted = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    let rerun = false;
     const read = async () => {
-      try { const next = await request(); if (mounted) receive(next); }
-      catch (failure) {
-        if (!restarting.current && mounted) setError(failure instanceof Error ? failure.message : String(failure));
-      }
-      // Only poll local readiness during an explicitly initiated installation, never releases.
-      if (mounted && restarting.current) {
-        if (Date.now() - restartStarted.current >= 120000) {
-          setError(t("未能重新连接 Pictide。请检查程序是否运行，或查看 logs/pictide.log。"));
-          setStatus(previous => previous && { ...previous, phase: "error", can_download: false, can_install: false });
-        } else timer = setTimeout(read, 800);
+      if (inFlight) { rerun = true; return; }
+      inFlight = true;
+      clearTimeout(timer);
+      timer = undefined;
+      try {
+        try { const next = await request(); if (mounted) receive(next); }
+        catch (failure) {
+          if (!restarting.current && mounted) setError(failure instanceof Error ? failure.message : String(failure));
+        }
+        // Only poll local readiness during an explicitly initiated installation, never releases.
+        if (mounted && restarting.current) {
+          if (Date.now() - restartStarted.current >= 120000) {
+            restarting.current = false;
+            runUiCommand("update-finished");
+            setError(t("未能重新连接 Pictide。请检查程序是否运行，或查看 logs/pictide.log。"));
+            setStatus(previous => previous && { ...previous, phase: "error", can_download: false, can_install: false });
+          } else timer = setTimeout(read, 800);
+        }
+      } finally {
+        inFlight = false;
+        if (mounted && rerun) { rerun = false; void read(); }
       }
     };
-    const changed = () => { clearTimeout(timer); void read(); };
+    const changed = () => { clearTimeout(timer); timer = undefined; void read(); };
     void read();
     onSignal("updates-changed", changed);
     return () => { mounted = false; clearTimeout(timer); offSignal("updates-changed", changed); };
@@ -91,7 +104,9 @@ export function ApplicationUpdates() {
     if (busy) return;
     if (action === "install") {
       if (!runUiCommand("before-update")) {
-        setError(t("请先保存未完成的修改，再安装更新。"));
+        const message = t("请先保存未完成的修改，再安装更新。");
+        setError(message);
+        notifyError(message, { id: "application-updates" });
         return;
       }
       if (!await confirmAction(t("安装更新并重启 Pictide？图片、偏好和模型会保留。"))) return;
@@ -122,7 +137,7 @@ export function ApplicationUpdates() {
   </div>} data-application-updates="">
     <div className="flex flex-col gap-2 w-full">
       <div className="flex flex-wrap items-center gap-3">
-        <IconButton className={`border border-border ${working ? '[&_svg]:animate-spin' : ''}`} icon={working ? LoaderCircle : RefreshCw} label={t("检查更新")} disabled={working || !status} onClick={() => void act("check")} />
+        <IconButton size="icon" className={`border border-border ${working ? '[&_svg]:animate-spin' : ''}`} icon={working ? LoaderCircle : RefreshCw} label={t("检查更新")} disabled={working || !status} onClick={() => void act("check")} />
       </div>
       {status && newer && <div className="flex flex-wrap items-center gap-3 text-sm">
         <a className="underline underline-offset-4" href={status.release_url} target="_blank" rel="noreferrer">{t("发行说明")}</a>

@@ -24,6 +24,7 @@ export function ImageInfo() {
         offSignal("close-image-info", close);
     };
   }, []);
+  useEffect(() => { if (!image) setOpen(false); }, [image]);
   return <>
     <Popover open={open && !!image} onOpenChange={setOpen}>
     <PopoverTrigger asChild><IconButton ref={triggerRef} icon={Info} label={t("图片信息")} disabled={!image} /></PopoverTrigger>

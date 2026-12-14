@@ -250,3 +250,17 @@ test('resuming after the saved API was removed returns to configuration without 
   fresh.guide.act('start');
   assert.equal(fresh.guide.getSnapshot().messages[0], '点「开始漫游」，看看第一张。');
 });
+
+test('anchors-clear advances when anchors were cleared while away from feed', () => {
+  const h = harness({ backendCount: 1, imageId: 'a', imageReady: true, roamPrivacy: false, anchorOpen: true });
+  h.guide.act('start');
+  h.guide.act('learn-anchors');
+  h.update({ anchorCount: 1, anchorRevision: 1 });
+  h.update({ imageId: 'b', imageReady: true });
+  assert.equal(h.step(), 'anchors-clear');
+  h.update({ route: 'liked' });
+  h.update({ anchorCount: 0, anchorRevision: 2 });
+  assert.equal(h.step(), 'anchors-clear');
+  h.update({ route: 'feed' });
+  assert.equal(h.step(), 'cleared-next');
+});

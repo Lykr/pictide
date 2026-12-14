@@ -9,21 +9,21 @@ export function jobPageNumber(value, totalPages) {
 /** Latest navigation wins; refreshes coalesce without losing an in-flight update. */
 export function createJobPager({ request, changed, active = () => true }) {
   const state = { items: [], page: 1, total: 0, totalPages: 1, loaded: false, loading: false, error: '' };
-  let requestedPage = 1, revision = 0, current = null, queued = false;
+  let requestedPage = 1, failedPage = null, revision = 0, current = null, queued = false;
   function load(page = requestedPage) {
     if (current && page === requestedPage) { queued = true; return current; }
-    requestedPage = page;
+    requestedPage = page; failedPage = null;
     const token = ++revision;
     queued = false; state.loading = true; state.error = ''; changed(state);
     current = (async () => {
       try {
         const result = await request(page);
         if (token !== revision) return;
-        state.items = result.jobs; state.page = result.page; requestedPage = result.page;
+        state.items = result.jobs; state.page = result.page; requestedPage = result.page; failedPage = null;
         state.total = result.total; state.totalPages = result.total_pages; state.loaded = true;
       } catch (error) {
         if (token !== revision) return;
-        requestedPage = state.page; state.error = tr`任务加载失败：${error.message}`;
+        failedPage = page; requestedPage = state.page; state.error = tr`任务加载失败：${error.message}`;
       } finally {
         if (token === revision) {
           const repeat = queued && active();
@@ -34,5 +34,5 @@ export function createJobPager({ request, changed, active = () => true }) {
     })();
     return current;
   }
-  return { state, load };
+  return { state, load, retry: () => load(failedPage ?? requestedPage) };
 }

@@ -37,7 +37,10 @@ export function resumeProgress(progress, facts) {
     return at(resumed, 'api-config', { initialDraftRevision: facts.apiDraftRevision });
   }
   if (progress.stepId === 'anchors-next' && !facts.anchorCount) resumed = at(resumed, 'anchors-open');
-  if (progress.stepId === 'anchors-clear' && facts.anchorCount === 0) resumed = at(resumed, 'cleared-next', { clearImageId: facts.imageId });
+  if (progress.stepId === 'anchors-clear') {
+    if (facts.anchorCount === 0) resumed = at(resumed, 'cleared-next', { clearImageId: facts.imageId });
+    else resumed = at(resumed, 'anchors-clear', { clearAnchorRevision: facts.anchorRevision });
+  }
   if (progress.stepId === 'anchors-next') resumed = at(resumed, resumed.stepId, { anchorRevision: facts.anchorRevision });
   // Revision counters belong to the current page. A resumed edit starts from
   // the live anchors, even if a previous page had already observed a change.
@@ -98,11 +101,11 @@ export function advanceProgress(progress, facts, previous = facts) {
       // Changing anchors rebases the image boundary; an older pending image cannot finish this step.
       if (facts.anchorRevision !== c.anchorRevision) return at(progress, 'anchors-next', { anchorImageId: facts.imageId, anchorRevision: facts.anchorRevision });
       if (feed(facts) && readyImage(facts) && facts.imageId !== c.anchorImageId) {
-        return at(progress, 'anchors-clear', { clearImageId: facts.imageId });
+        return at(progress, 'anchors-clear', { clearImageId: facts.imageId, clearAnchorRevision: facts.anchorRevision });
       }
       return progress;
     case 'anchors-clear':
-      if (feed(facts) && facts.anchorCount === 0 && previous.anchorCount > 0 && facts.anchorRevision !== previous.anchorRevision) {
+      if (feed(facts) && facts.anchorCount === 0 && ((previous.anchorCount > 0 && facts.anchorRevision !== previous.anchorRevision) || (c.clearAnchorRevision !== undefined && facts.anchorRevision !== c.clearAnchorRevision))) {
         return at(progress, 'cleared-next', { clearImageId: facts.imageId });
       }
       return progress;

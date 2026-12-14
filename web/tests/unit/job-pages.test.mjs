@@ -29,7 +29,7 @@ test('failed jumps preserve the previous rows and can retry', async () => {
   const pager = createJobPager({ request: page => page === 3 && fail ? Promise.reject(new Error('offline')) : Promise.resolve(result(page)), changed: () => {} });
   await pager.load(2); await pager.load(3);
   assert.equal(pager.state.page, 2); assert.equal(pager.state.items[0].id, 'page-2'); assert.match(pager.state.error, /offline/);
-  fail = false; await pager.load(3);
+  fail = false; await pager.retry();
   assert.equal(pager.state.page, 3); assert.equal(pager.state.error, ''); assert.equal(pager.state.loading, false);
 });
 test('server page correction and empty lists remain usable', async () => {

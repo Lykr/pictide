@@ -19,8 +19,20 @@ export function GuideLayer() {
   const [guide] = useState(() => createPictideGuide({ readFacts: getUiState, subscribeFacts: subscribeUiState,
     navigate: (route: string) => requestUiAction('navigate', route), storage: storage() }));
   const view = useSyncExternalStore(guide.subscribe, guide.getSnapshot) as GuideSnapshot;
+
+  useEffect(() => {
+    const stop = subscribeUiActions((name: string) => { if (name === 'onboarding.restart') guide.act('restart'); });
+    return () => { stop(); guide.dispose(); };
+  }, [guide]);
+
+  if (view.status === 'idle') return null;
+  return <ActiveGuide guide={guide} view={view} />;
+}
+
+function ActiveGuide({ guide, view }: { guide: ReturnType<typeof createPictideGuide>; view: GuideSnapshot }) {
   const facts = useSyncExternalStore(subscribeUiState, getUiState) as Record<string, unknown>;
   const registration = useSyncExternalStore(subscribeTargets, targetSnapshot);
+  const layer = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLElement>(null);
   const maskId = useId();
   const [layout, setLayout] = useState<Layout>({ boxes: [], top: -1, left: -1, maxHeight: innerHeight - 24, arrow: null });
@@ -29,10 +41,6 @@ export function GuideLayer() {
   const targetKey = away ? '' : view.targets.join('|');
   const inlineSecondary = view.status === 'active' && !view.primary && view.secondary?.name !== 'dismiss' && !away;
 
-  useEffect(() => {
-    const stop = subscribeUiActions((name: string) => { if (name === 'onboarding.restart') guide.act('restart'); });
-    return () => { stop(); guide.dispose(); };
-  }, [guide]);
   useEffect(() => {
     if (!active) return;
     const escape = (event: KeyboardEvent) => {
@@ -72,9 +80,16 @@ export function GuideLayer() {
         const rect = element.getBoundingClientRect();
         return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
       });
+      const layerStyle = layer.current ? getComputedStyle(layer.current) : null;
+      const insets = {
+        top: layerStyle ? parseFloat(layerStyle.paddingTop) || 0 : 0,
+        right: layerStyle ? parseFloat(layerStyle.paddingRight) || 0 : 0,
+        bottom: layerStyle ? parseFloat(layerStyle.paddingBottom) || 0 : 0,
+        left: layerStyle ? parseFloat(layerStyle.paddingLeft) || 0 : 0,
+      };
       const placement = placeGuide({ viewport: { x: left, y: top, width, height }, card: { width: cardRect?.width ?? 360, height: cardHeight },
-        targets: boxes, controls: controls.filter(box => box.y + box.height > top && box.y < bottom), bottomInset: inset });
-      const next = { boxes, top: placement.y, left: placement.x, maxHeight: height - inset - 24, arrow: placement.arrow };
+        targets: boxes, controls: controls.filter(box => box.y + box.height > top && box.y < bottom), bottomInset: inset, insets });
+      const next = { boxes, top: placement.y, left: placement.x, maxHeight: height - Math.max(inset, insets.bottom) - Math.max(12, insets.top) - 12, arrow: placement.arrow };
       setLayout(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
@@ -125,7 +140,7 @@ export function GuideLayer() {
   const action = (item: Action | undefined, primary = false, compact = false) => item && <Button variant={primary ? 'default' : 'ghost'}
     className={compact ? 'guide-skip' : undefined} size={compact ? 'sm' : 'default'} aria-label={compact ? t(item.label) : undefined}
     type="button" onClick={() => guide.act(item.name)}>{t(compact ? '跳过' : item.label)}</Button>;
-  return createPortal(<div className="guide-layer">
+  return createPortal(<div ref={layer} className="guide-layer">
     {layout.boxes.length > 0 && <svg className="guide-spotlight" aria-hidden="true">
       <defs><mask id={maskId}><rect width="100%" height="100%" fill="white" />
         {layout.boxes.map((box, index) => <rect key={index} className="guide-cutout" x={box.x - 3} y={box.y - 3} width={box.width + 6} height={box.height + 6} rx="12" fill="black" />)}

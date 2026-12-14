@@ -12,7 +12,7 @@ export function useVocabularySearch(query: string, enabled: boolean) {
   const key = JSON.stringify([query, revision]);
   useEffect(() => onSignal("candidate-library-changed", () => setRevision(value => value + 1)), []);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) { setResult(null); return; }
     const abort = new AbortController();
     setResult(null);
     const timer = setTimeout(async () => {

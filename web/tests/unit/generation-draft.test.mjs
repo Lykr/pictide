@@ -123,3 +123,31 @@ test('unsupported pixel sizes fail locally before creating a submission', async 
   await service.submit();
   assert.equal(calls, 0); assert.equal(service.model.data.busy, false);
 });
+
+test('changing canvas size right after an uncertain failure creates a distinct request with the new size', async () => {
+  const state = { backends: [{ id: 'local', kind: 'openai' }], jobs: [] }, requests = [];
+  const service = createGenerationController({ state, api: async (_, options) => {
+    requests.push(JSON.parse(options.body));
+    if (requests.length === 1) throw new Error('Network dropped');
+    return { jobs: [{ id: 'job-2' }] };
+  }, getRoamSettings: () => ({}), renderJobs() {}, refresh() {} });
+  service.updateGenerationHints(); service.edit('positive', 'garden'); service.edit('canvasSize', '768x1024');
+  await service.submit();
+  service.edit('canvasSize', '1024x768');
+  await service.submit();
+  assert.equal(requests[0].width, 768); assert.equal(requests[0].height, 1024);
+  assert.equal(requests[1].width, 1024); assert.equal(requests[1].height, 768);
+  assert.notEqual(requests[0].request_id, requests[1].request_id);
+});
+
+test('local backend without seed binding ignores invalid seed draft instead of blocking submission', async () => {
+  const state = { backends: [{ id: 'custom', kind: 'comfyui', workflow_mode: 'custom', bindings: { positive: { node_id: '1', input: 'text' }, negative: { node_id: '2', input: 'text' } } }], jobs: [] };
+  const requests = [];
+  const service = createGenerationController({ state, api: async (_, options) => {
+    requests.push(JSON.parse(options.body)); return { jobs: [{ id: 'job-1' }] };
+  }, getRoamSettings: () => ({}), renderJobs() {}, refresh() {} });
+  service.updateGenerationHints(); service.edit('positive', 'garden'); service.edit('seed', '');
+  await service.submit();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].seed, -1);
+});

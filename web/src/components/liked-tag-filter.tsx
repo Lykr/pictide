@@ -27,6 +27,9 @@ export function LikedTagFilter({ visible, revision, disabled = false, sort = "la
   useErrorNotice(error ? t("标签读取失败") : "", { id: "liked-tags", visible, retry: () => setRetry(value => value + 1) });
 
   useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+  useEffect(() => {
     if (!visible) { setOpen(false); return; }
     const controller = new AbortController();
     setLoading(true); setError(false);
@@ -58,7 +61,7 @@ export function LikedTagFilter({ visible, revision, disabled = false, sort = "la
   const toggle = (text: string) => change(selected.includes(text) ? selected.filter(tag => tag !== text) : [...selected, text]);
 
   return <div hidden={!visible} className="mb-4 flex min-w-0 flex-wrap items-center gap-2">
-    <Popover open={open && !disabled} onOpenChange={next => { setOpen(next); if (next) { setQuery(""); setShown(TAG_BATCH_SIZE); } }}>
+    <Popover open={open && !disabled} onOpenChange={next => { if (next && disabled) return; setOpen(next); if (next) { setQuery(""); setShown(TAG_BATCH_SIZE); } }}>
       <PopoverTrigger asChild>
         <Button type="button" variant="outline" size="sm" disabled={disabled} aria-label={t("筛选喜欢图片的标签")} data-tooltip={t("多选时仅显示同时包含全部所选标签的喜欢图片。")}>
           <ListFilter aria-hidden="true" />{t("标签")}{selected.length > 0 && <span className="tabular-nums">{selected.length}</span>}<ChevronDown aria-hidden="true" />

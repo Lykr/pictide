@@ -25,7 +25,7 @@ export function createLocalGeneration(request) {
     try {
       const next = await request('/api/settings/local-generation');
       if (disposed || current !== readRevision) return;
-      if (state.canConfigure === null) state.error = '';
+      state.error = '';
       receive(next); changed();
     } catch (error) {
       if (disposed || current !== readRevision) return;

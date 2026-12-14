@@ -16,7 +16,7 @@ export function WorkflowNodeFields() {
       const update = (value: unknown) => service.editNode(node, input, value);
       const error = state.nodeErrors[key];
       const props = { 'aria-label': label, 'aria-invalid': !!error };
-      const long = input.kind === 'string' && (String(value).length > 100 || String(value).includes('\n'));
+      const long = input.kind === 'string' && (String(input.value).length > 100 || String(input.value).includes('\n') || String(value).includes('\n'));
       return <Label key={key} className={input.kind === 'boolean' ? 'checkbox-label' : `node-input-field${long ? ' wide-node-input' : ''}`}>
         <span className="node-input-caption">{input.name}</span>
         {input.options?.length ? <FormSelect {...props} value={String(value)} onValueChange={update} options={[...new Set([value, ...input.options])].map(item => ({ value: String(item), label: String(item) }))} />

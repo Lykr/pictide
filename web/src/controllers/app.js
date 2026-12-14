@@ -115,7 +115,10 @@ const refillRoam = createRefillCoordinator({
   result: result => {
     state.preparingPrompt = !!result.preparing_prompt; changed();
     roamAnchorRetried = false;
-    if (Number.isInteger(result.prefetch_count)) roamSettings.prefetch_count = result.prefetch_count;
+    if (Number.isInteger(result.prefetch_count)) {
+      if (String(state.roamDraft.prefetch_count) === String(roamSettings.prefetch_count)) state.roamDraft.prefetch_count = result.prefetch_count;
+      roamSettings.prefetch_count = result.prefetch_count;
+    }
     if (result.job && !state.jobs.some(job => job.id === result.job.id)) { state.jobs.unshift(result.job); renderJobs(); }
     if (result.paused) {
       roamBlocked = true; roamPlayback.pause(); nextImageWait.cancel(); renderArtifacts();
@@ -219,11 +222,13 @@ function setSettingsSection(section, updateUrl = true) {
   state.settingsSection = section;
   if (state.view === 'settings') publishUiState({ route: `settings/${section}` });
   changed();
+  if (section === 'llm' && !promptSettings.model.data.loaded) void promptSettings.load();
   if (section === 'roam' && !roamSettingsLoading && !roamSettingsLoaded) loadRoamSettings();
   if (section === 'user-data') {
     if (!historyLoaded && !historyLoading) loadHistorySettings();
   }
   if (section === 'history') jobPager.load();
+  else dismissNotification('jobs-page-error');
   if (updateUrl) history.replaceState(null, '', `${location.pathname}${location.search}#settings/${section}`);
 }
 function renderGalleryLoading() {
@@ -337,10 +342,12 @@ async function restoreLike(id) {
     return;
   }
   state.feedbackPending = true; renderArtifacts();
+  let restored = false;
   try {
     const result = await api(`/api/artifacts/${encodeURIComponent(id)}/feedback`, {
       method: 'PUT', body: JSON.stringify({ value: 1 }),
     });
+    restored = true;
     state.feedbackRevision++;
     observeArtifactRevision(state, result.revision ?? result.artifact_revision);
     replaceArtifact(result.artifact);
@@ -353,14 +360,18 @@ async function restoreLike(id) {
       id: 'liked-restore',
       action: error.status === 404 || error.status === 410 ? undefined : { label: () => t('重试'), onClick: () => restoreLike(id) },
     });
-  } finally { state.feedbackPending = false; renderArtifacts(); void recentUnlikes.invalidate(); await refresh(true); }
+  } finally {
+    state.feedbackPending = false; renderArtifacts();
+    if (!restored || (!recentUnlikes.model.data.artifacts.length && recentUnlikes.model.data.hasMore)) void recentUnlikes.invalidate();
+    await refresh(true);
+  }
 }
 async function feedback(value, toggle = true, animate = false) {
   if (state.view === 'feed' && isScroll()) scrollDriver?.freeze();
-  if (value === 1 && state.view === 'feed') roamPlayback.pauseForLike();
   if (state.feedbackPending) return;
   const artifact = artifactsForView().find((item) => item.id === state.activeId); if (!artifact) { showNotice(t("还没有可以评价的图片。")); return; }
   const nextValue = toggle ? feedbackValue(artifact.feedback, value) : value;
+  if (nextValue === 1 && state.view === 'feed') roamPlayback.pauseForLike();
   if (nextValue === artifact.feedback) {
     if (animate) showFeedbackNotice(nextValue, artifact.feedback);
     return;
@@ -390,7 +401,7 @@ function replaceArtifact(artifact) {
 function renderJobs() { renderGeneratedResults(); }
 function renderJobPage(page) {
   state.jobPage = { ...page }; changed();
-  if (page.error) notifyError(page.error, { id: 'jobs-page-error', action: { label: () => t('重试'), onClick: () => jobPager.load() } });
+  if (page.error && viewingHistory()) notifyError(page.error, { id: 'jobs-page-error', action: { label: () => t('重试'), onClick: () => jobPager.retry() } });
   else dismissNotification('jobs-page-error');
 }
 function renderGeneratedResults() {
@@ -557,7 +568,7 @@ async function applyRoamSettings(settings, savedFields = []) {
   const next = { ...settings, recommendation_strength: settings.recommendation_strength ?? 'standard', strong_candidate_multiplier: strongCandidateMultiplier(settings.strong_candidate_multiplier ?? 2), candidate_count: candidateCount(settings.candidate_count ?? 10), prefetch_count: prefetchCount(settings.prefetch_count ?? 2), max_history_images: maxHistoryImages(settings.max_history_images ?? 20), liked_tags_only: !!settings.liked_tags_only, prompt_mode: settings.prompt_mode ?? 'random', playback_interval_seconds: settings.playback_interval_seconds ?? 8 };
   next.playback_style ??= 'single'; next.scroll_speed ??= 'normal';
   const displayChanged = next.playback_style !== roamSettings.playback_style;
-  if (displayChanged) { scrollDriver?.freeze(); roamPlayback.pause(); }
+  if (displayChanged) { scrollDriver?.freeze(); roamPlayback.pause(); nextImageWait.cancel(); }
   if (!roamSettingsLoaded || next.preset_id !== roamSettings.preset_id) {
     generation.selectPreset(next.preset_id);
   }
@@ -662,13 +673,18 @@ async function submitRoamSettings() {
   } catch (error) { notifyError(error.message, { id: 'roam-settings' }); }
   finally { state.roamSaving = false; changed(); }
 }
+let bootstrapped = false, bootstrapping = false;
 async function bootstrap() {
+  if (bootstrapped || bootstrapping) return;
+  bootstrapping = true;
   try {
     const data = await api('/api/bootstrap'); state.backends = data.backends || []; state.jobs = data.jobs || []; state.artifacts = data.artifacts || []; state.artifactRevision = data.artifact_revision ?? 0; state.dataDirectory = data.data_directory || ''; state.userDataLocal = data.capabilities?.user_data === true;
     galleryCursors.restore(data.roam_view || {});
     if (data.artifact_page?.anchor_id !== undefined && galleryCursors.get('feed') && !state.artifacts.some(item => item.id === galleryCursors.get('feed'))) selectImage(data.artifact_page.anchor_id, 'feed');
     state.pages.feed.loaded = true; state.pages.feed.total = data.counts?.roam ?? state.artifacts.length; state.pages.feed.hasMore = data.artifact_page?.has_more ?? state.pages.feed.total > state.artifacts.length; state.pages.feed.hasNewer = !!data.artifact_page?.has_newer; state.pages.feed.cursor = data.artifact_page?.next_cursor ?? state.artifacts.at(-1)?.id ?? null; state.pages.liked.total = data.counts?.liked ?? 0; state.pages.generate.total = data.counts?.generate ?? 0;
     state.backendTypes = data.backend_types;
+    bootstrapped = true;
+    dismissNotification('app-bootstrap');
     renderBackends(); renderJobs(); renderArtifacts();
     if (data.roam_settings) await applyRoamSettings(data.roam_settings, roamFields);
     if (viewingHistory()) jobPager.load();
@@ -677,7 +693,12 @@ async function bootstrap() {
     loadBackend(backendSettings.model.data.draft.selectedId);
     if (!roamSettingsLoaded) await loadRoamSettings();
     publishUiState({ ready: true });
-  } catch (error) { showNotice(tr`无法读取平台数据：${error.message}`, true); }
+  } catch (error) {
+    notifyError(() => tr`无法读取平台数据：${error.message}`, {
+      id: 'app-bootstrap',
+      action: { label: () => t('重试'), onClick: () => void bootstrap() },
+    });
+  } finally { bootstrapping = false; }
 }
 
 async function loadHistorySettings() {
@@ -719,7 +740,7 @@ const commands = {
   'liked-more': () => { if (state.view === 'liked') return loadMore(); },
   'liked-refresh': () => { if (state.likedSort === 'score') return likedRanking.load(state.likedTags, true); state.likedError = ''; return refresh(true); },
   'liked-feedback': value => feedbackGenerated(value.id, value.toggle !== false, 'liked'),
-  'roam-playback-toggle': () => { if (isScroll()) scrollDriver?.freeze(); roamPlayback.toggle(); },
+  'roam-playback-toggle': () => { if (isScroll()) { scrollDriver?.freeze(); if (roamPlayback.playing) { nextImageWait.cancel(); renderArtifacts(); } } roamPlayback.toggle(); },
   'before-update': () => !(localGeneration.model.data.dirty || localGeneration.model.data.busy || generation.dirty || backendSettings.dirty || promptSettings.model.data.dirty || promptSettings.model.data.signingIn || canvasPools.model.data.dirty || canvasPools.model.data.busy || roamDraftDirty() || getUiState().editorDirty),
   'updating': () => { applicationUpdating = true; roamPlayback.pause(); },
   'update-finished': () => { applicationUpdating = false; return refresh(true); },
@@ -772,7 +793,7 @@ function scrollFrame(frame) {
 async function scrollMore(direction) {
   if (!isScroll() || state.view !== 'feed' || roamWindowLoading || roamSwitch || state.feedbackPending) return false;
   const action = roamBoundaryAction(direction, state.pages.feed);
-  if (action === 'generate') { requestNextRoamImage(); return !!state.backends.length; }
+  if (action === 'generate') { if (state.activeId !== state.artifacts[0]?.id) return false; requestNextRoamImage(); return !!state.backends.length; }
   if (action !== 'load') return false;
   const anchor = state.activeId, revision = viewRevision;
   roamWindowLoading = true; renderArtifacts();
@@ -817,7 +838,7 @@ function syncTheme() {
 function connectEvents() {
   if (!window.EventSource || eventSource) return;
   eventSource = new EventSource('/api/events');
-  eventSource.addEventListener('open', () => { realtimeConnected = true; emitSignal('updates-changed'); void localGeneration.load(); if (applicationUpdating) return; syncTheme(); loadRoamSettings({ preserveDraft: true }); void recentUnlikes.invalidate(); refresh(true); });
+  eventSource.addEventListener('open', () => { realtimeConnected = true; emitSignal('updates-changed'); void localGeneration.load(); if (applicationUpdating) return; if (!bootstrapped) void bootstrap(); syncTheme(); loadRoamSettings({ preserveDraft: true }); void recentUnlikes.invalidate(); refresh(true); });
   // Queue another refresh if a change arrives while the current read is in flight.
   eventSource.addEventListener('change', event => {
     try {
@@ -838,7 +859,13 @@ function connectEvents() {
     } catch {}
     refresh(true);
   });
-  eventSource.addEventListener('error', () => { realtimeConnected = false; });
+  eventSource.addEventListener('error', () => {
+    realtimeConnected = false;
+    if (eventSource?.readyState === EventSource.CLOSED) {
+      eventSource.close();
+      eventSource = undefined;
+    }
+  });
 }
 listen(window, 'pagehide', () => {
   scrollDriver?.freeze(); roamPlayback.pause(); roamPageActive = false; viewRevision++; nextImageWait.cancel(); roamWindowLoading = false;
@@ -846,7 +873,14 @@ listen(window, 'pagehide', () => {
 });
 listen(window, 'pageshow', (event) => { roamPageActive = true; if (event.persisted) { renderArtifacts(); connectEvents(); refillRoam(); } });
 // Existing polling remains the fallback while SSE is unsupported or reconnecting.
-fallbackTimer = setInterval(() => { if (!realtimeConnected) { refresh(); void recentUnlikes.invalidate(); } }, 2000);
+fallbackTimer = setInterval(() => {
+  if (!realtimeConnected) {
+    if (!eventSource && !disposed) connectEvents();
+    if (!bootstrapped) void bootstrap();
+    else refresh();
+    if (recentUnlikes.model.data.open && !recentUnlikes.model.data.loading && recentUnlikes.model.data.artifacts.length <= 100) void recentUnlikes.invalidate();
+  }
+}, 2000);
 
 // Preset changes refresh selectors without resetting generator counters or manual drafts.
 disposers.push(onSignal('candidate-presets-changed', () => { loadRuleConfigs(); }));
@@ -865,7 +899,7 @@ return { model, generation, backendSettings, promptSettings, canvasPools, localG
   requestNextRoamImage, imageLoaded, imageFailed, cancelJob, jobPager, saveHistory, submitRoamSettings,
   scrollFrame, scrollMore,
   bindScroll(driver) { scrollDriver = driver; return () => { if (scrollDriver === driver) scrollDriver = null; }; },
-  pauseScroll() { roamPlayback.pause(); },
+  pauseScroll() { roamPlayback.pause(); if (nextImageWait.current) { nextImageWait.cancel(); renderArtifacts(); } },
   scrollImageFailed(id) { roamPlayback.pause(); if (id === state.currentImage) imageFailed(); else notifyError(() => t('图片读取失败，请检查服务与文件是否可用。'), { id: 'roam-image-error' }); },
   editRoam(patch) { Object.assign(state.roamDraft, patch); changed(); },
   editHistory(value) { state.historyDraft = value; changed(); },

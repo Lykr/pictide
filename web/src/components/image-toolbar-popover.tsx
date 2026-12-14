@@ -15,10 +15,12 @@ export function ImageToolbarPopover({ immersive, triggerRef, className, containe
     setToolbar(immersive ? triggerRef.current?.closest<HTMLElement>("[data-image-toolbar]") ?? null : null);
   }, [immersive, triggerRef]);
   const anchor = useMemo(() => toolbar ? { current: toolbar } : undefined, [toolbar]);
+  const portalContainer = toolbar?.closest<HTMLElement>(".image-card")
+    ?? (immersive ? triggerRef.current?.closest<HTMLElement>(".image-card") ?? undefined : container);
   return <>
     {anchor && <PopoverAnchor virtualRef={anchor} />}
     <PopoverContent {...props}
-      container={toolbar?.closest<HTMLElement>(".image-card") ?? container}
+      container={portalContainer}
       align={immersive ? "center" : align} side="top"
       sideOffset={immersive ? 12 : sideOffset}
       avoidCollisions={immersive ? false : avoidCollisions}

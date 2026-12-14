@@ -179,7 +179,7 @@ export function createBackendSettings({ state, api, checkBackendAvailability, sh
     state.workflows = result.workflows || [];
     renderWorkflowLibrary(selected);
   }
-  async function selectWorkflow() {
+  async function selectWorkflow(previousMode = 'default') {
     const selected = draft.workflowMode;
     const revision = ++workflowLoadRevision;
     settingsDirty = true;
@@ -204,7 +204,13 @@ export function createBackendSettings({ state, api, checkBackendAvailability, sh
       setWorkflowPanelMode('parameters', false);
       updateWorkflowControls();
       dismissNotification('settings-operation');
-    } catch (error) { settingsNotice(error.message, true); }
+    } catch (error) {
+      if (workflowLoadRevision === revision) {
+        draft.workflowMode = previousMode;
+        updateWorkflowControls();
+      }
+      settingsNotice(error.message, true);
+    }
     finally { if (workflowLoadRevision === revision) pending('workflow', false); }
   }
   async function useRecommendedWorkflow() {
@@ -240,10 +246,11 @@ export function createBackendSettings({ state, api, checkBackendAvailability, sh
     return saveWorkflow ? { ...custom, ...workflowSaveFields(custom, draft.workflowName, state.workflowId ? { id: state.workflowId, revision: state.workflowRevision } : null) } : custom;
   }
   function edit(key, value) {
+    const previous = draft[key];
     draft[key] = value; settingsDirty = true; apiDraftChanged();
     if (key === 'kind') switchBackendType();
     if (key === 'selectedId') loadBackend(value);
-    if (key === 'workflowMode') selectWorkflow();
+    if (key === 'workflowMode') selectWorkflow(previous);
     if (key === 'workflowJson') updateBindings();
     changed();
   }
