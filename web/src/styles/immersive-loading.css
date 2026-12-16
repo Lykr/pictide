@@ -1,16 +1,21 @@
 .immersive-loading { display: none; }
-.image-card.immersive .immersive-loading {
+.image-card.immersive .immersive-loading,
+.feed-page.pwa-chrome-hidden .roam-active.roam-has-image #image-card .immersive-loading {
   position: absolute;
-  z-index: 4;
-  top: max(12px, env(safe-area-inset-top));
-  left: max(12px, env(safe-area-inset-left));
+  z-index: 21;
+  top: max(12px, var(--safe-area-top));
+  left: max(12px, var(--safe-area-left));
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  background: var(--card);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-surface);
   color: var(--card-foreground);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
   pointer-events: none;
 }
 .immersive-loading svg { width: 18px; height: 18px; animation: immersive-loading-spin 1s linear infinite; }

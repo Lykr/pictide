@@ -112,9 +112,14 @@ export function RoamScroll({ artifacts, currentId, active, speed, busy, blurred 
   }
   useLayoutEffect(() => {
     const node = viewport.current!;
+    const measure = (width: number, height: number) => {
+      if (width && height) setSize(current => current.width === width && current.height === height ? current : { width, height });
+    };
+    const rect = node.getBoundingClientRect();
+    measure(rect.width, rect.height);
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
-      if (width && height) setSize({ width, height });
+      measure(width, height);
     });
     observer.observe(node);
     return () => observer.disconnect();

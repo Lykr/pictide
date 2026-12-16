@@ -144,7 +144,7 @@ git push origin main
 
 If `main` advanced, merge it into the task branch, resolve conflicts, and repeat affected checks before integration.
 
-Deploy frontend assets built from the matching source. For a running instance, back up its old `web/dist/` under `data/backups/`, copy new chunks and assets first, and replace the entry last. Retain old chunks for open tabs. Build in an isolated output directory while serving the application. Before a backend restart, inspect processes and tasks, announce the restart, and preserve drafts and executing work. Deployment preserves the selected runtime data directory.
+Deploy frontend assets built from the matching source to `web/dist/` automatically after any verified frontend change. For a running instance, back up its old `web/dist/` under `data/backups/`, copy new chunks and assets first, and replace the entry last. Retain old chunks for open tabs. Build in an isolated output directory while serving the application. Before a backend restart, inspect processes and tasks, announce the restart, and preserve drafts and executing work. Deployment preserves the selected runtime data directory.
 
 Close verification instances and tabs after the task. Remove a worktree only after its work is integrated, its tracked changes are clean, and needed ignored data is preserved.
 

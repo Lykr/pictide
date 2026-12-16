@@ -18,6 +18,12 @@
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
   --immersive-surface: color-mix(in oklch, var(--card) 85%, transparent);
+  --glass-surface: color-mix(in oklch, var(--card) 58%, transparent);
+  --glass-surface-strong: color-mix(in oklch, var(--card) 76%, transparent);
+  --glass-border: color-mix(in oklch, var(--foreground) 11%, transparent);
+  --glass-highlight: inset 0 1px 0 oklch(1 0 0 / 68%), inset 0 -0.5px 0 oklch(0 0 0 / 6%);
+  --glass-shadow: 0 8px 30px oklch(0 0 0 / 12%), 0 1px 3px oklch(0 0 0 / 7%);
+  --glass-active: color-mix(in oklch, var(--foreground) 10%, transparent);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.205 0 0);
@@ -168,6 +174,12 @@ body { position: fixed; inset: 0; }
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
   --card-foreground: oklch(0.985 0 0);
+  --glass-surface: color-mix(in oklch, var(--card) 54%, transparent);
+  --glass-surface-strong: color-mix(in oklch, var(--card) 74%, transparent);
+  --glass-border: oklch(1 0 0 / 16%);
+  --glass-highlight: inset 0 1px 0 oklch(1 0 0 / 20%), inset 0 -0.5px 0 oklch(0 0 0 / 35%);
+  --glass-shadow: 0 10px 32px oklch(0 0 0 / 44%), 0 1px 4px oklch(0 0 0 / 26%);
+  --glass-active: oklch(1 0 0 / 14%);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);
@@ -228,8 +240,32 @@ body { position: fixed; inset: 0; }
   #feed-main > section, .editor-page main { scrollbar-gutter: auto; padding-inline-end: 8px; }
 }
 
-/* Home Screen apps have no browser chrome to collapse; keep the app shell locked. */
+/* Home Screen apps have no browser chrome to collapse; keep the app shell locked with Liquid Glass surfaces. */
 @media (display-mode: standalone) {
   html, body { position: fixed; inset: 0; height: 100%; min-height: 0; overflow: hidden; }
   #root { height: 100dvh; }
+  [data-slot=dialog-content]:not(.generated-viewer),
+  [data-slot=alert-dialog-content] {
+    border-radius: 26px;
+    border-color: var(--glass-border);
+    background: var(--glass-surface-strong);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+  }
+  [data-slot=popover-content]:not(.image-toolbar-popover),
+  [data-slot=select-content] {
+    border-radius: 22px;
+    border-color: var(--glass-border);
+    background: var(--glass-surface-strong);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root, .dark {
+    --glass-surface: color-mix(in oklch, var(--card) 94%, transparent);
+    --glass-surface-strong: color-mix(in oklch, var(--card) 96%, transparent);
+  }
 }

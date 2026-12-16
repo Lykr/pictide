@@ -315,8 +315,9 @@ body.pictide-immersive { overflow: hidden; }
 
 /* Shared by roam and the generated/liked image viewer. */
 .immersive-actions { display: none; }
-.image-card.immersive > .immersive-actions { display: flex; align-items: center; position: absolute; z-index: 4; top: max(12px, var(--safe-area-top)); right: max(12px, var(--safe-area-right)); gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--immersive-surface); backdrop-filter: blur(16px); box-shadow: 0 4px 16px #0002; transition: opacity 150ms; }
-.image-card.immersive-controls-hidden > .immersive-actions { opacity: 0; visibility: hidden; pointer-events: none; }
+.image-card.immersive > .immersive-actions { display: flex; align-items: center; position: absolute; z-index: 4; top: max(12px, var(--safe-area-top)); right: max(12px, var(--safe-area-right)); gap: 4px; padding: 4px 6px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--immersive-surface); backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%); box-shadow: var(--glass-highlight), var(--glass-shadow); transition: opacity 220ms cubic-bezier(.22, 1, .36, 1), transform 260ms cubic-bezier(.22, 1, .36, 1); }
+.image-card.immersive > .immersive-actions button { border-radius: 999px; }
+.image-card.immersive-controls-hidden > .immersive-actions { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-10px); }
 @media (max-width: 640px), (max-width: 900px) and (max-height: 500px), (pointer: coarse) {
   .image-card.immersive > .immersive-actions { gap: 0; padding: 4px; }
   .immersive-actions [data-slot=button], .immersive-actions [data-slot=toggle] { min-width: 44px; min-height: 44px; }
@@ -408,11 +409,577 @@ body.pictide-immersive { overflow: hidden; }
 .roam-anchor-popover .roam-anchor-mobile-clear { display: none; }
 .roam-anchor-popover .roam-anchor-terms { padding: 0; }
 
-/* Installed apps use the column title as their header; retain the system safe area. */
+.pwa-ambient-backdrop, .pwa-compose-tabs { display: none; }
+
+/* Installed apps use full-bleed edge-to-edge views with floating translucent glass chrome. */
 @media (display-mode: standalone) {
+  .feed-page { --pwa-roam-glass: 1; padding-top: 0; }
+  /* Soft edge scrims dissolve scrolling content cleanly beneath the status bar and bottom dock. */
+  .feed-page:has(.workspace:not(.roam-active))::before {
+    content: "";
+    position: fixed;
+    z-index: 14;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(max(8px, var(--safe-area-top)) + 16px);
+    background: linear-gradient(to bottom, var(--background) 42%, transparent);
+    pointer-events: none;
+  }
+  .feed-page:has(.workspace:not(.roam-active))::after {
+    content: "";
+    position: fixed;
+    z-index: 14;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(max(6px, var(--safe-area-bottom)) + 34px);
+    background: linear-gradient(to top, var(--background) 32%, transparent);
+    pointer-events: none;
+    transition: opacity 220ms cubic-bezier(.22, 1, .36, 1);
+  }
+  .feed-page.pwa-scroll-nav-hidden:has(.workspace:not(.roam-active))::after {
+    opacity: 0;
+  }
   #image-card .image-stage { touch-action: pinch-zoom; }
   .feed-page > .topbar { display: none; }
-  .feed-page { padding-top: env(safe-area-inset-top, 0px); }
+  .feed-page .workspace:not(:where(.editor-page, .editor-page *)) {
+    display: block;
+    position: relative;
+  }
+  .feed-page #feed-main {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    padding: 0;
+    overflow: hidden;
+  }
+  .feed-page #feed-main > section:not(#gallery-view) {
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-top: max(8px, var(--safe-area-top));
+    padding-bottom: max(24px, var(--safe-area-bottom));
+    padding-left: calc(max(12px, var(--safe-area-left)) + 156px);
+    padding-right: max(20px, var(--safe-area-right));
+  }
+  .feed-page #feed-main > section#liked-view {
+    padding-top: max(8px, var(--safe-area-top));
+  }
+  .feed-page #liked-view .liked-filter-bar {
+    min-height: 48px;
+    padding-right: 152px;
+    margin-bottom: 10px;
+    gap: 5px;
+  }
+  .feed-page #liked-view .liked-filter-bar > div:last-child {
+    margin-left: 0;
+  }
+  .feed-page #liked-view .liked-filter-bar > button,
+  .feed-page #liked-view .liked-filter-bar [data-slot=select-trigger] {
+    height: 40px;
+    min-height: 40px;
+    padding-inline: 9px;
+    gap: 4px;
+    font-size: 13px;
+    border-radius: 999px;
+    border-color: var(--glass-border);
+    background: var(--glass-surface);
+    box-shadow: var(--glass-highlight);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+  }
+  .feed-page #gallery-view {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: calc(max(8px, var(--safe-area-top)) + 56px) max(20px, var(--safe-area-right)) max(24px, var(--safe-area-bottom)) calc(max(12px, var(--safe-area-left)) + 156px);
+    margin: 0;
+    overflow-y: auto;
+  }
+  .feed-page .roam-active.roam-has-image #gallery-view {
+    padding: 0;
+    overflow: hidden;
+  }
+  .feed-page .roam-active.roam-has-image #gallery-view > #image-card:not(.immersive) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    display: block;
+    border: 0;
+    border-radius: 0;
+    clip-path: none;
+    box-shadow: none;
+    background: var(--secondary);
+    overflow: hidden;
+  }
+  .feed-page .roam-active.roam-has-image #gallery-view > #image-card:not(.immersive) > .pwa-ambient-backdrop {
+    display: block;
+    position: absolute;
+    inset: -32px;
+    z-index: 0;
+    background-size: cover;
+    background-position: center;
+    filter: blur(52px) saturate(1.45);
+    opacity: 0.36;
+    transform: scale(1.12);
+    pointer-events: none;
+    transition: opacity 240ms ease;
+  }
+  .dark .feed-page .roam-active.roam-has-image #gallery-view > #image-card:not(.immersive) > .pwa-ambient-backdrop {
+    opacity: 0.48;
+  }
+  .feed-page .roam-active.roam-has-image #gallery-view #image-card:not(.immersive) .image-stage {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    clip-path: none;
+    background: transparent;
+  }
+  .feed-page .section-heading:not(:where(.editor-page, .editor-page *)) {
+    position: fixed;
+    z-index: 20;
+    top: max(8px, var(--safe-area-top));
+    left: calc(max(12px, var(--safe-area-left)) + 152px);
+    right: max(12px, var(--safe-area-right));
+    margin: 0;
+    pointer-events: none;
+    transition: opacity 220ms cubic-bezier(.22, 1, .36, 1), transform 260ms cubic-bezier(.22, 1, .36, 1);
+  }
+  .feed-page .view-heading {
+    pointer-events: none;
+  }
+  .feed-page .view-heading h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  .feed-page #roam-loading:not([hidden]) {
+    pointer-events: auto;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-surface);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+  }
+  .feed-page #roam-options-controls,
+  .feed-page #liked-privacy-controls:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    pointer-events: auto;
+    padding: 2px 4px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-surface);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+  }
+  .feed-page #roam-options-controls button,
+  .feed-page #liked-privacy-controls button {
+    border-radius: 999px;
+    transition: transform 140ms cubic-bezier(.22, 1, .36, 1), background-color 160ms ease;
+  }
+  .feed-page #roam-options-controls button:active,
+  .feed-page #liked-privacy-controls button:active {
+    transform: scale(0.94);
+  }
+  .feed-page #roam-immersive {
+    display: none;
+  }
+  .feed-page #feed-main > section#settings-view {
+    padding-top: 0;
+  }
+  .feed-page .settings-view:not(:where(.editor-page, .editor-page *)) {
+    gap: 14px;
+  }
+  .feed-page .settings-view > [data-slot=tabs] {
+    position: sticky;
+    top: max(8px, var(--safe-area-top));
+    margin-top: max(8px, var(--safe-area-top));
+    z-index: 15;
+  }
+  .feed-page .settings-navigation:not(:where(.editor-page, .editor-page *)) {
+    padding: 4px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-surface);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    scrollbar-width: none;
+  }
+  .feed-page .settings-navigation [data-slot=tabs-trigger] {
+    border-radius: 999px;
+  }
+  .feed-page .settings-navigation [data-slot=tabs-trigger][data-state=active] {
+    background: var(--glass-active);
+  }
+  .feed-page .settings-category:not([hidden]) {
+    padding: 14px;
+    border-radius: 22px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-surface);
+    box-shadow: var(--glass-highlight);
+  }
+  .feed-page #settings-form,
+  .feed-page .settings-stack {
+    gap: 16px;
+  }
+  .feed-page .settings-row[data-separated=true] {
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top-color: var(--glass-border);
+  }
+  .feed-page .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar {
+    position: absolute;
+    z-index: 20;
+    left: 50%;
+    bottom: max(14px, var(--safe-area-bottom));
+    transform: translateX(-50%);
+    grid-template-columns: auto auto auto;
+    width: max-content;
+    max-width: calc(100vw - 24px - var(--safe-area-left) - var(--safe-area-right));
+    min-height: 0;
+    gap: 2px;
+    padding: 4px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-surface);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    transition: opacity 220ms cubic-bezier(.22, 1, .36, 1), transform 260ms cubic-bezier(.22, 1, .36, 1);
+  }
+  .feed-page .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar button {
+    border-radius: 999px;
+    transition: transform 140ms cubic-bezier(.22, 1, .36, 1), background-color 160ms ease;
+  }
+  .feed-page .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar button:active {
+    transform: scale(0.94);
+  }
+  .feed-page .roam-active.roam-has-image #image-card:not(.immersive) > .roam-anchor-divider {
+    display: none;
+  }
+  .feed-page .roam-active.roam-has-image #image-card[data-state=open]:not(.immersive) > .roam-anchors {
+    position: absolute;
+    z-index: 22;
+    left: 50%;
+    bottom: calc(max(14px, var(--safe-area-bottom)) + 62px);
+    transform: translateX(-50%);
+    width: min(460px, calc(100vw - 24px - var(--safe-area-left) - var(--safe-area-right)));
+    height: auto;
+    max-height: min(340px, 46dvh);
+    padding: 8px;
+    border-radius: 24px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-surface-strong);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    contain: none;
+    overflow: hidden;
+  }
+  .feed-page .roam-anchors .roam-anchor-term {
+    transition: transform 140ms cubic-bezier(.22, 1, .36, 1), background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  }
+  .feed-page .roam-anchors .roam-anchor-term:active {
+    transform: scale(0.96);
+  }
+  .feed-page .roam-anchors .roam-anchor-term:not([data-pinned=true]):not([data-excluded=true]) {
+    background: var(--glass-active);
+    border-color: var(--glass-border);
+  }
+  .feed-page .roam-anchors .roam-anchor-query [data-slot=input-group],
+  .feed-page .roam-anchors .roam-canvas-select [data-slot=select-trigger] {
+    background: var(--glass-active);
+    border-color: var(--glass-border);
+  }
+  .feed-page .workspace > .sidebar:not(:where(.editor-page, .editor-page *)) {
+    position: fixed;
+    z-index: 25;
+    left: max(12px, var(--safe-area-left));
+    top: max(12px, var(--safe-area-top));
+    bottom: auto;
+    width: 136px;
+    padding: 8px;
+    border-radius: 24px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-surface);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    transition: opacity 220ms cubic-bezier(.22, 1, .36, 1), transform 260ms cubic-bezier(.22, 1, .36, 1);
+  }
+  .feed-page .workspace > .sidebar .nav:not(:where(.editor-page, .editor-page *)) {
+    border-radius: 999px;
+    transition: transform 140ms cubic-bezier(.22, 1, .36, 1), background-color 160ms ease, color 160ms ease;
+  }
+  .feed-page .workspace > .sidebar .nav:active:not(:where(.editor-page, .editor-page *)) {
+    transform: scale(0.95);
+  }
+  .feed-page .workspace > .sidebar .nav.active:not(:where(.editor-page, .editor-page *)) {
+    background: var(--glass-active);
+  }
+  .feed-page .workspace > .sidebar .sidebar-foot:not(:where(.editor-page, .editor-page *)) {
+    margin-top: 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--glass-border);
+  }
+  .feed-page.pwa-chrome-hidden .roam-active.roam-has-image .section-heading:not(:where(.editor-page, .editor-page *)) {
+    opacity: 0;
+    transform: translateY(-14px);
+    pointer-events: none;
+  }
+  .feed-page.pwa-chrome-hidden .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+    pointer-events: none;
+  }
+  .feed-page.pwa-chrome-hidden .roam-active.roam-has-image > .sidebar:not(:where(.editor-page, .editor-page *)) {
+    opacity: 0;
+    transform: translateX(-20px);
+    pointer-events: none;
+  }
+  @media (max-width: 768px), (max-width: 900px) and (max-height: 500px) {
+    .feed-page .section-heading:not(:where(.editor-page, .editor-page *)) {
+      left: max(8px, var(--safe-area-left));
+      right: max(8px, var(--safe-area-right));
+    }
+    .feed-page #liked-privacy-controls:not([hidden]) {
+      padding: 2px;
+    }
+    .feed-page #liked-privacy-controls:not([hidden]) > span {
+      gap: 0;
+    }
+    .feed-page #feed-main > section:not(#gallery-view) {
+      padding-top: max(8px, var(--safe-area-top));
+      padding-bottom: calc(max(6px, var(--safe-area-bottom)) + 72px);
+      padding-left: max(12px, var(--safe-area-left));
+      padding-right: max(12px, var(--safe-area-right));
+    }
+    .feed-page #feed-main > section#liked-view {
+      padding-top: max(8px, var(--safe-area-top));
+      padding-left: max(8px, var(--safe-area-left));
+      padding-right: max(8px, var(--safe-area-right));
+    }
+    .feed-page #feed-main > section#settings-view {
+      padding-top: 0;
+    }
+    .feed-page #feed-main > section#compose {
+      padding-top: 0;
+      gap: 10px;
+    }
+    .feed-page #compose > .pwa-compose-tabs {
+      display: block;
+      position: sticky;
+      top: max(8px, var(--safe-area-top));
+      margin-top: max(8px, var(--safe-area-top));
+      z-index: 15;
+      margin-bottom: 0;
+    }
+    .feed-page #compose > .pwa-compose-tabs [data-slot=tabs-list] {
+      width: 100%;
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-surface);
+      box-shadow: var(--glass-highlight), var(--glass-shadow);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+    }
+    .feed-page #compose > .pwa-compose-tabs [data-slot=tabs-trigger] {
+      flex: 1 1 0;
+      border-radius: 999px;
+    }
+    .feed-page #compose > .pwa-compose-tabs [data-slot=tabs-trigger][data-state=active] {
+      background: var(--glass-active);
+    }
+    .feed-page #compose[data-pwa-tab=create] > .generated-results {
+      display: none;
+    }
+    .feed-page #compose[data-pwa-tab=results] > .generation-form-panel {
+      display: none;
+    }
+    .feed-page #compose .compose-heading {
+      display: none;
+    }
+    .feed-page #compose .generated-results-heading h2 {
+      display: none;
+    }
+    .feed-page #compose #generate-form {
+      gap: 10px;
+    }
+    .feed-page #compose .generation-field {
+      gap: 4px;
+    }
+    .feed-page #compose label:not(:where(.editor-page, .editor-page *)) {
+      margin-bottom: 10px;
+    }
+    .feed-page .generated-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .feed-page .generated-card {
+      border-radius: 14px;
+    }
+    .feed-page .generated-card-like {
+      right: 5px;
+      bottom: 5px;
+    }
+    .feed-page #gallery-view {
+      padding: calc(max(8px, var(--safe-area-top)) + 56px) max(12px, var(--safe-area-right)) calc(max(6px, var(--safe-area-bottom)) + 72px) max(12px, var(--safe-area-left));
+    }
+    .feed-page .workspace > .sidebar:not(:where(.editor-page, .editor-page *)) {
+      top: auto;
+      left: max(12px, var(--safe-area-left));
+      right: max(12px, var(--safe-area-right));
+      bottom: max(6px, var(--safe-area-bottom));
+      width: auto;
+      max-width: 440px;
+      margin-inline: auto;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 2px;
+      padding: 3px 5px;
+      border-radius: 999px;
+      overflow: visible;
+    }
+    .feed-page .workspace > .sidebar .sidebar-foot:not(:where(.editor-page, .editor-page *)) {
+      display: contents;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    .feed-page .workspace > .sidebar .nav:not(:where(.editor-page, .editor-page *)) {
+      width: 100%;
+      min-width: 0;
+      min-height: 44px;
+      height: auto;
+      padding: 3px 2px;
+      gap: 2px;
+      flex-direction: column;
+      justify-content: center;
+      font-size: 11px;
+      line-height: 14px;
+    }
+    .feed-page .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar {
+      bottom: calc(max(6px, var(--safe-area-bottom)) + 58px);
+    }
+    .feed-page .roam-active.roam-has-image #image-card[data-state=open]:not(.immersive) > .roam-anchors {
+      bottom: calc(max(6px, var(--safe-area-bottom)) + 116px);
+      max-height: min(260px, 40dvh);
+      padding: 10px;
+    }
+    .feed-page .roam-active.roam-has-image #image-card[data-state=open]:not(.immersive) > .roam-anchors:has(.roam-anchor-add[data-open=true]) {
+      height: auto;
+      max-height: min(300px, 46dvh);
+    }
+    .feed-page.pwa-chrome-hidden .roam-active.roam-has-image > .sidebar:not(:where(.editor-page, .editor-page *)),
+    .feed-page.pwa-scroll-nav-hidden .workspace:not(.roam-active) > .sidebar:not(:where(.editor-page, .editor-page *)) {
+      opacity: 0;
+      transform: translateY(24px);
+      pointer-events: none;
+    }
+  }
+  @media (min-width: 560px) and (max-width: 900px) and (max-height: 500px) {
+    .feed-page #feed-main > section:not(#gallery-view) {
+      padding-bottom: calc(max(6px, var(--safe-area-bottom)) + 68px);
+    }
+    .feed-page .workspace > .sidebar:not(:where(.editor-page, .editor-page *)) {
+      bottom: max(6px, var(--safe-area-bottom));
+    }
+    .feed-page .workspace > .sidebar .nav:not(:where(.editor-page, .editor-page *)) {
+      flex-direction: row;
+      min-height: 44px;
+      gap: 4px;
+    }
+    .feed-page .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar {
+      bottom: calc(max(6px, var(--safe-area-bottom)) + 58px);
+    }
+    .feed-page .roam-active.roam-has-image #image-card[data-state=open]:not(.immersive) > .roam-anchors {
+      left: auto;
+      right: max(12px, var(--safe-area-right));
+      top: calc(max(8px, var(--safe-area-top)) + 54px);
+      bottom: calc(max(6px, var(--safe-area-bottom)) + 60px);
+      transform: none;
+      width: min(320px, 44vw);
+      max-height: none;
+    }
+  }
+  /* When the software keyboard shrinks a portrait PWA viewport (or overlays it on iOS),
+     tuck bottom chrome so the add-anchor sheet stays full-width and roomy right above the keyboard. */
+  @media (max-width: 640px) and (max-height: 560px) {
+    .feed-page .roam-active.roam-has-image:has(#image-card[data-state=open]:not(.immersive) .roam-anchor-add[data-open=true]) > .sidebar:not(:where(.editor-page, .editor-page *)),
+    .feed-page .roam-active.roam-has-image #image-card[data-state=open]:not(.immersive):has(.roam-anchor-add[data-open=true]) > .image-toolbar {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .feed-page .roam-active.roam-has-image #image-card[data-state=open]:not(.immersive) > .roam-anchors:has(.roam-anchor-add[data-open=true]) {
+      bottom: max(8px, var(--safe-area-bottom));
+      max-height: calc(100dvh - max(8px, var(--safe-area-top)) - max(8px, var(--safe-area-bottom)) - 56px);
+    }
+  }
+  .feed-page.pwa-keyboard-open .roam-active.roam-has-image:has(#image-card[data-state=open]:not(.immersive) .roam-anchor-add[data-open=true]) > .sidebar:not(:where(.editor-page, .editor-page *)),
+  .feed-page.pwa-keyboard-open .roam-active.roam-has-image #image-card[data-state=open]:not(.immersive):has(.roam-anchor-add[data-open=true]) > .image-toolbar {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .feed-page.pwa-keyboard-open .roam-active.roam-has-image #image-card[data-state=open]:not(.immersive) > .roam-anchors:has(.roam-anchor-add[data-open=true]) {
+    bottom: calc(var(--pwa-keyboard-inset, 0px) + 8px);
+    max-height: calc(100dvh - var(--pwa-keyboard-inset, 0px) - max(8px, var(--safe-area-top)) - 64px);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .feed-page .roam-active.roam-has-image #gallery-view > #image-card:not(.immersive) > .pwa-ambient-backdrop {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .feed-page .section-heading:not(:where(.editor-page, .editor-page *)),
+    .feed-page .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar,
+    .feed-page .workspace > .sidebar:not(:where(.editor-page, .editor-page *)),
+    .feed-page .workspace > .sidebar .nav:not(:where(.editor-page, .editor-page *)),
+    .feed-page #roam-options-controls button,
+    .feed-page #liked-privacy-controls button,
+    .feed-page .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar button,
+    .feed-page .roam-anchors .roam-anchor-term {
+      transition: none;
+    }
+    .feed-page .workspace > .sidebar .nav:active:not(:where(.editor-page, .editor-page *)),
+    .feed-page #roam-options-controls button:active,
+    .feed-page #liked-privacy-controls button:active,
+    .feed-page .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar button:active,
+    .feed-page .roam-anchors .roam-anchor-term:active {
+      transform: none;
+    }
+    .feed-page.pwa-chrome-hidden .roam-active.roam-has-image .section-heading:not(:where(.editor-page, .editor-page *)),
+    .feed-page.pwa-chrome-hidden .roam-active.roam-has-image > .sidebar:not(:where(.editor-page, .editor-page *)),
+    .feed-page.pwa-scroll-nav-hidden .workspace:not(.roam-active) > .sidebar:not(:where(.editor-page, .editor-page *)) {
+      transform: none;
+    }
+    .feed-page.pwa-chrome-hidden .roam-active.roam-has-image #image-card:not(.immersive) > .image-toolbar {
+      transform: translateX(-50%);
+    }
+  }
 }
 
 /* Gesture/keyboard acknowledgement stays separate from auto-hidden toolbars. */

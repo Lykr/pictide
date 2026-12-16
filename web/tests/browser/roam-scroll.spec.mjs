@@ -151,7 +151,7 @@ test.describe('PWA picture gestures', () => {
   for (const immersive of [false, true]) test(`native swipes navigate Scroll smoothly and retain playback intent, immersive=${immersive}`, async ({ page, context, browserName }) => {
     test.skip(browserName !== 'chromium', 'Native touch injection uses the Chromium protocol.');
     await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
-    await page.route(/\/static\/ui\/[^/]+\.css$/, async route => {
+    if (!immersive) await page.route(/\/static\/ui\/[^/]+\.css$/, async route => {
       const response = await route.fetch();
       await route.fulfill({ response, body: (await response.text()).replaceAll('(display-mode:standalone)', '(min-width:0px)').replaceAll('(display-mode:browser)', '(max-width:0px)') });
     });

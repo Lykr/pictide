@@ -23,16 +23,17 @@
   max-width: calc(100% - 24px);
   gap: 4px;
   padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
   background: var(--immersive-surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 4px 16px #0002;
-  transition: opacity 150ms;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  transition: opacity 220ms cubic-bezier(.22, 1, .36, 1), transform 260ms cubic-bezier(.22, 1, .36, 1);
 }
+.image-card.immersive [data-image-toolbar] button { border-radius: 999px; }
 .image-card.immersive [data-toolbar-slot=navigation] { gap: 0; }
-.image-card.immersive.immersive-controls-hidden [data-image-toolbar] { opacity: 0; visibility: hidden; pointer-events: none; }
+.image-card.immersive.immersive-controls-hidden [data-image-toolbar] { opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 12px); }
 @media (max-width: 640px), (max-width: 900px) and (max-height: 500px) {
   [data-image-toolbar] { padding: 4px; gap: 4px; }
   [data-toolbar-slot=navigation] { gap: 0; }
@@ -43,4 +44,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .image-card.immersive [data-image-toolbar] { transition: none; }
+  .image-card.immersive.immersive-controls-hidden [data-image-toolbar] { transform: translateX(-50%); }
 }

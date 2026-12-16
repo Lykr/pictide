@@ -374,6 +374,7 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
                 <SelectContent>{library.libraries.map(item => <SelectItem key={item.filename} value={item.filename}>{item.filename}</SelectItem>)}</SelectContent>
               </Select>
               <HelpTip text={t("上传词库文件，或放入 data/libraries/ 后刷新选择。支持 .sqlite3 和 .sqlite3.gz，选中立即生效。")} />
+              <span className="pwa-library-status" role="status" data-ready={dataset.status === "ready"} aria-label={dataset.status === "ready" ? t("词库就绪") : t("词库未就绪")} data-tooltip={`${dataset.status === "ready" ? t("词库就绪") : t("词库未就绪")} · ${tr`数据来源：${String(dataset.source || t("尚未导入"))}`}`} />
             </div>
             <div className="cooc-library-actions">
               <input ref={libraryInput} type="file" hidden accept=".sqlite3,.sqlite3.gz" aria-label={t("选择词库文件")} onChange={event => {

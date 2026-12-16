@@ -13,6 +13,7 @@ import { Popover, PopoverTrigger } from "./ui/popover";
 import { ImagePromptDetails } from "./image-prompt-details";
 import { ImmersiveLoading } from "./immersive-loading";
 import { createImmersiveViewer } from "../controllers/immersive-controls.mjs";
+import { createPwaRoamChrome } from "../controllers/pwa-roam-chrome.mjs";
 import { bindTouchNavigation } from "../controllers/touch-navigation.mjs";
 import { generatedNeighbour, generatedReplacement, generatedShortcut } from "../controllers/generated-viewer-controls.mjs";
 import "../styles/generated-viewer.css";
@@ -85,15 +86,19 @@ function ViewerContent(props: GeneratedViewerProps & { item: GeneratedArtifact }
   const imageChange = useRef({ id: item.id, transition: false });
   if (imageChange.current.id !== item.id) imageChange.current = { id: item.id, transition: true };
   const [cardElement, setCardElement] = useState<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const infoRef = useRef<HTMLButtonElement>(null);
   const entryRef = useRef<HTMLButtonElement>(null);
   const exitRef = useRef<HTMLButtonElement>(null);
   const viewerRef = useRef<ReturnType<typeof createImmersiveViewer> | null>(null);
+  const pwaChromeRef = useRef<ReturnType<typeof createPwaRoamChrome> | null>(null);
   const latest = useRef({ ...props, busy });
   latest.current = { ...props, busy };
   const [immersive, setImmersive] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const pwaStateRef = useRef({ immersive: false, infoOpen: false, roamPending: false });
+  pwaStateRef.current = { immersive, infoOpen, roamPending };
   const [waitingOlder, setWaitingOlder] = useState<string | null>(null);
   const pendingOlder = useRef<string | null>(null);
   const older = generatedNeighbour(items, item.id, "older");
@@ -134,6 +139,16 @@ function ViewerContent(props: GeneratedViewerProps & { item: GeneratedArtifact }
       changed: (...args: boolean[]) => { setImmersive(args[0]); setInfoOpen(false); },
     });
     viewerRef.current = viewer;
+    const pwaChrome = createPwaRoamChrome({
+      root: card,
+      stage: card.querySelector('.generated-viewer-stage'),
+      chromeNodes: () => [headingRef.current, toolbarRef.current],
+      active: () => (window.matchMedia('(display-mode: standalone)').matches || getComputedStyle(card).getPropertyValue('--pwa-viewer-glass').trim() === '1')
+        && !pwaStateRef.current.immersive,
+      held: () => pwaStateRef.current.infoOpen || pwaStateRef.current.roamPending
+        || !!document.querySelector('[data-slot="popover-content"][data-state="open"],[role="alertdialog"]'),
+    });
+    pwaChromeRef.current = pwaChrome;
     const closeInfo = () => setInfoOpen(false);
     const keyboard = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
@@ -152,12 +167,14 @@ function ViewerContent(props: GeneratedViewerProps & { item: GeneratedArtifact }
     document.addEventListener("keydown", keyboard);
     onSignal("close-image-info", closeInfo);
     return () => {
+      pwaChrome.dispose(); pwaChromeRef.current = null;
       viewer.dispose(); viewerRef.current = null;
       document.removeEventListener("keydown", keyboard);
       offSignal("close-image-info", closeInfo);
     };
   }, [cardElement]);
 
+  useEffect(() => { pwaChromeRef.current?.sync(); }, [immersive, infoOpen, roamPending]);
   useEffect(() => { setInfoOpen(false); }, [item.id]);
 
   return <DialogContent ref={setCardElement} className="generated-viewer image-card" showCloseButton={false} aria-describedby={undefined} tabIndex={-1}
@@ -165,9 +182,10 @@ function ViewerContent(props: GeneratedViewerProps & { item: GeneratedArtifact }
     onInteractOutside={event => { if (roaming.current) event.preventDefault(); }}
     onEscapeKeyDown={event => { if (roaming.current || event.defaultPrevented || viewerRef.current?.active) { event.preventDefault(); if (!roaming.current) viewerRef.current?.leave(); } }}>
     <DialogTitle className="sr-only">{props.imageLabel ?? t("生成的图片")}</DialogTitle>
-    <div className="generated-viewer-heading">
+    {!privacyBlur && <div className="pwa-ambient-backdrop" aria-hidden="true" style={{ backgroundImage: `url("${artifactPath(item, "image")}")` }} />}
+    <div ref={headingRef} className="generated-viewer-heading">
       {props.onRoam && <IconButton icon={roamPending ? LoaderCircle : Compass} className={roamPending ? '[&_svg]:animate-spin' : undefined} label={t('从此漫游')} disabled={busy} onClick={() => void startRoam()} />}
-      <IconButton ref={entryRef} icon={Maximize} label={t("沉浸模式")} aria-pressed={immersive} disabled={busy} />
+      <IconButton ref={entryRef} className="generated-viewer-immersive" icon={Maximize} label={t("沉浸模式")} aria-pressed={immersive} disabled={busy} />
       <Toggle size="sm" className="size-8 p-0" pressed={privacyBlur} onPressedChange={onPrivacyChange} aria-label={privacyBlur ? t("关闭毛玻璃 · 空格") : t("开启毛玻璃 · 空格")} aria-keyshortcuts="Space" data-tooltip={privacyBlur ? t("关闭毛玻璃 · 空格") : t("开启毛玻璃 · 空格")}>
         {privacyBlur ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
       </Toggle>

@@ -130,7 +130,11 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
             {pending === "" ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
           </Button>}
         </div></PopoverAnchor>
-        <PopoverContent className="roam-anchor-suggestions gap-0 p-0" align="start" side={immersive ? "top" : "bottom"} collisionPadding={12}
+        <PopoverContent className="roam-anchor-suggestions gap-0 p-0" align="start"
+          side={immersive || (typeof window !== "undefined" && (window.matchMedia("(display-mode: standalone)").matches || (() => {
+            const page = inputRef.current?.closest<HTMLElement>(".feed-page");
+            return !!page && getComputedStyle(page).getPropertyValue("--pwa-roam-glass").trim() === "1";
+          })())) ? "top" : "bottom"} collisionPadding={12}
           container={immersive ? inputRef.current?.closest<HTMLElement>(".image-card") : undefined}
           onOpenAutoFocus={event => event.preventDefault()} onCloseAutoFocus={event => event.preventDefault()}
           onInteractOutside={event => { if (event.target instanceof Element && event.target.closest(".roam-anchor-entry")) event.preventDefault(); }}

@@ -34,3 +34,13 @@
   .notification-card .notification-close { min-width: 32px; min-height: 32px; }
 }
 @media (prefers-reduced-motion: reduce) { .notification-card, .notification-card[data-state="closed"], .notification-card[data-swipe="end"] { animation: none; } .notification-card[data-swipe="cancel"] { transition: none; } }
+@media (display-mode: standalone) {
+  .notification-card {
+    border-radius: 22px;
+    border-color: var(--glass-border);
+    background: var(--glass-surface-strong);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+  }
+}
