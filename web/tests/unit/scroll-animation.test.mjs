@@ -45,6 +45,9 @@ test('arriving at the image center retains the completed curve without rewriting
   const f = fixture();
   f.view.paint({ offset: -80, velocity: -500, animation: f.path }, 1000);
   const writes = f.frames.length;
+  // A penultimate frame within 0.01px of the destination must not interrupt the playing curve.
+  f.view.paint({ offset: -399.995, velocity: -1, animation: { ...f.path, elapsed: .595 } }, 1395);
+  assert.equal(f.frames.length, writes);
   f.view.paint({ offset: -400, velocity: 0, animation: null }, 1400);
   assert.equal(f.frames.length, writes);
 });

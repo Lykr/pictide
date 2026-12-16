@@ -13,6 +13,8 @@ export function createScrollAnimation(strip) {
       // A naturally completed curve already holds this position. Rewriting it
       // at arrival needlessly invalidates WebKit's composited image surface.
       if (!paused && !path && revision !== null && Math.abs(frame.offset - endpoint) < .01) return;
+      // An already-installed native curve runs uninterrupted until completion, pause, or retarget.
+      if (!paused && path && revision === path.revision) return;
       if (paused || !path || Math.abs(path.to - frame.offset) < .01) {
         if (revision !== null || heldOffset !== frame.offset) {
           native.pause();
@@ -23,7 +25,6 @@ export function createScrollAnimation(strip) {
         }
         return;
       }
-      if (revision === path.revision) return;
       // Start at the visible position. Replaying an earlier part of the trajectory
       // can expose its first frame while WebKit installs the updated animation.
       const duration = Math.max(.001, path.duration - path.elapsed);
