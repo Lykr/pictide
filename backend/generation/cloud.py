@@ -73,7 +73,8 @@ def _safe_image_url(value, base_url):
         if _origin(parts) != _origin(base):
             raise BackendError("Generated image URL must match the local image API host")
         return urlunsplit(parts)
-    if parts.scheme != "https" or _is_non_global_host(parts.hostname):
+    allowed_schemes = {"https", "http"} if base.scheme == "http" else {"https"}
+    if parts.scheme not in allowed_schemes or _is_non_global_host(parts.hostname):
         raise BackendError("Generated image URL must use a public HTTPS address")
     return urlunsplit(parts)
 
@@ -279,12 +280,13 @@ class CloudBackend:
             return raw, _image_type(raw)
         url = _safe_image_url(output.get("_url"), self.config["base_url"])
         parts = urlsplit(url)
-        if not _is_non_global_host(urlsplit(self.config["base_url"]).hostname):
-            await asyncio.to_thread(_resolve_global, parts.hostname, parts.port or 443)
+        proxy = proxy_for_url(url)
+        if not proxy and not _is_non_global_host(urlsplit(self.config["base_url"]).hostname):
+            await asyncio.to_thread(_resolve_global, parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
         try:
             # Separate session: provider API credentials never reach image hosts.
             async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls_context())) as download:
-                async with download.get(url, proxy=proxy_for_url(url), allow_redirects=False,
+                async with download.get(url, proxy=proxy, allow_redirects=False,
                                         timeout=aiohttp.ClientTimeout(total=60)) as response:
                     if response.status != 200:
                         raise BackendError(f"Generated image download returned HTTP {response.status}")

@@ -16,7 +16,7 @@ class RuntimeLoggingSmoke(unittest.TestCase):
     def test_dependency_failure_is_visible_before_http_initialization(self):
         with tempfile.TemporaryDirectory() as directory:
             code = '''from backend import host
-def fail(*args): raise RuntimeError('MiniLM download failed: certificate verify failed')
+def fail(*args, **kwargs): raise RuntimeError('MiniLM download failed: certificate verify failed')
 host.PictideApplication.prepare_startup=fail
 host.main(['--cli','--no-browser','--port','0'])
 '''
