@@ -168,16 +168,19 @@ class JobService:
         for job in pending:
             if job["backend_pending"] and not job["backend_prompt_id"]:
                 unknown[job["id"]] = job
-        self._has_unknown = bool(unknown)
+        self._has_unknown = False
         for job in unknown.values():
             if job["id"] in self._submissions or job["id"] in self._pending_results:
+                self._has_unknown = True
                 continue
             config = await self.database(self.repository.job_backend, job["id"])
             if not backend_capabilities(config)["recovery"]:
                 # There is no remote handle to recover or retry a completed HTTP call.
-                await self.database(self.repository.finish_dispatch, job["id"])
-                await self._release_backend(job["id"])
+                if job["id"] in pending_ids:
+                    await self.database(self.repository.finish_dispatch, job["id"])
+                    await self._release_backend(job["id"])
                 continue
+            self._has_unknown = True
             backend = self.backend(config)
             try:
                 prompt_id = await backend.reconcile(job["request_id"])
@@ -215,6 +218,12 @@ class JobService:
                 continue
             # Use the pre-claim queued snapshot to identify our new subscription.
             backend = await self._backend_for_job(job)
+            current = await self.database(self.repository.job, job["id"])
+            if current["status"] == "cancelled":
+                await self.database(self.repository.finish_dispatch, job["id"])
+                await self._release_backend(job["id"])
+                changed = True
+                continue
             if job.get("backend_kind", "comfyui") != "comfyui":
                 # A cloud POST can take minutes; keep both slots and the worker responsive.
                 submission = asyncio.create_task(self._submit_job(job, backend), name="pictide-cloud-" + job["id"])
@@ -318,6 +327,13 @@ class JobService:
             # Cancellation may have won while caching the outputs.
             if (await self.database(self.repository.job, job["id"]))["status"] == "completed":
                 self._log_job(job, "completed")
+            elif self.paths:
+                for output in outputs:
+                    local_path = output.get("local_path")
+                    if local_path:
+                        image_file = self.paths.root / local_path
+                        image_file.unlink(missing_ok=True)
+                        image_file.with_suffix(".json").unlink(missing_ok=True)
         except (BackendError, OSError) as exc:
             message = str(exc) if isinstance(exc, BackendError) else "无法写入 data/images，请检查磁盘空间和目录权限。"
             current = await self.database(self.repository.update_job, job["id"], "failed", error=message)
@@ -381,11 +397,16 @@ class JobService:
                     await self._flush_results()
                     advanced = True
                 elif state == "unknown":
-                    self._has_unknown = True
                     current = await self.database(self.repository.update_job, job["id"], "unknown", error="后端队列和历史中均没有该任务；不会自动重新提交。")
-                    if job["status"] != "unknown" and current["status"] == "unknown":
-                        self._log_job(job, "outcome unknown", level=logging.ERROR,
-                                      reason="Backend queue and history have no matching task")
+                    if current["status"] == "cancelled":
+                        await self.database(self.repository.finish_dispatch, job["id"])
+                        await self._release_backend(job["id"])
+                        advanced = True
+                    else:
+                        self._has_unknown = True
+                        if job["status"] != "unknown" and current["status"] == "unknown":
+                            self._log_job(job, "outcome unknown", level=logging.ERROR,
+                                          reason="Backend queue and history have no matching task")
                 else:
                     await self.database(self.repository.update_job, job["id"], "running", error=None)
         finally:

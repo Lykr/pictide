@@ -43,7 +43,7 @@ def local_image(paths, relative):
 
 async def persist_output(paths, content, mime, output, job):
     """Persist already-fetched image bytes and exact prompts without backend I/O."""
-    mime = mime.split(";",1)[0].lower()
+    mime = mime.split(";", 1)[0].strip().lower()
     extension = EXTENSIONS.get(mime)
     if not extension:
         raise BackendError("生图后端返回了不支持的图片格式。")

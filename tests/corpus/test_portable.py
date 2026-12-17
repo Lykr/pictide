@@ -202,3 +202,32 @@ class PortableCacheSmoke(unittest.TestCase):
         with patch.dict('os.environ', {'GITHUB_ACTIONS': 'true'}):
             with self.assertRaisesRegex(ValueError, '--prebuilt-library'):
                 self.prepare()
+
+    def test_taxonomy_enrichment_changes_fingerprint_and_populates_tag_types(self):
+        with patch('corpus.download.response', side_effect=self.response):
+            plain = self.prepare()
+        tax_bytes = (
+            b'tag,danbooru_category,category,subcategory,slot,confidence,status,post_count,aliases\n'
+            b'garden,0,scenery,setting,scenery:setting,0.95,approved,100,\n'
+            b'flower,0,scenery,props,scenery:props,0.95,approved,100,\n'
+            b'tree,0,other,unclassified,other:unclassified,0.5,needs_review,100,\n'
+        )
+        self.files['tags.csv'] = tax_bytes
+        lock_doc = json.loads(self.lock.read_text(encoding='utf-8'))
+        lock_doc['taxonomy'] = {
+            'source': 'fixture/taxonomy',
+            'revision': 'tax-v1',
+            'files': [{'path': 'tags.csv', 'bytes': len(tax_bytes),
+                       'sha256': hashlib.sha256(tax_bytes).hexdigest()}],
+        }
+        self.lock.write_text(json.dumps(lock_doc), encoding='utf-8')
+        with patch('corpus.download.response', side_effect=self.response):
+            enriched = self.prepare()
+        self.assertNotEqual(enriched.library, plain.library)
+        self.assertEqual(enriched.provenance['library']['statistics']['taxonomy'], {'type_count': 2, 'member_count': 2})
+        with closing(sqlite3.connect(enriched.library)) as db:
+            types = {row[0] for row in db.execute('SELECT name FROM tag_types')}
+            self.assertEqual(types, {'scenery:setting', 'scenery:props'})
+        with patch('corpus.download.response', side_effect=AssertionError('warm cache used network')):
+            cached = self.prepare()
+        self.assertEqual(cached.library, enriched.library)

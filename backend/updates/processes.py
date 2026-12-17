@@ -18,6 +18,7 @@ def running_pids(installation):
         kernel.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
         kernel.OpenProcess.restype = ctypes.c_void_p
         kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
         kernel.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_ulong)]
         ids = (ctypes.c_ulong * 32768)()
         used = ctypes.c_ulong()
@@ -28,6 +29,9 @@ def running_pids(installation):
             if not handle:
                 continue
             try:
+                code = ctypes.c_ulong()
+                if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:
+                    continue
                 buffer = ctypes.create_unicode_buffer(32768)
                 length = ctypes.c_ulong(len(buffer))
                 if kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(length)) and str(Path(buffer.value).resolve()).casefold() in names:

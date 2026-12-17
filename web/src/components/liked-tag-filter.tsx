@@ -2,7 +2,7 @@ import { runUiCommand } from '../shared/ui-state.mjs';
 import { useErrorNotice } from "./notifications";
 import { t, tr, locale } from "../i18n/index.mjs";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownWideNarrow, ArrowDownAZ, ChevronDown, ListFilter, LoaderCircle, X } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowDownAZ, ChevronDown, Grid3x3, LayoutGrid, ListFilter, LoaderCircle, X } from "lucide-react";
 import { IconButton } from "./actions";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -14,7 +14,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from ".
 type LikedTag = { text: string; count: number };
 const TAG_BATCH_SIZE = 50;
 
-export function LikedTagFilter({ visible, revision, disabled = false, sort = "latest" }: { visible: boolean; revision: number; disabled?: boolean; sort?: "latest" | "score" }) {
+export function LikedTagFilter({ visible, revision, disabled = false, sort = "latest", density = "comfortable", onDensityChange }: { visible: boolean; revision: number; disabled?: boolean; sort?: "latest" | "score"; density?: "comfortable" | "compact"; onDensityChange?: (next: "comfortable" | "compact") => void }) {
   const [open, setOpen] = useState(false);
   const [tags, setTags] = useState<LikedTag[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -92,6 +92,7 @@ export function LikedTagFilter({ visible, revision, disabled = false, sort = "la
     </Badge>)}
     {selected.length > 0 && <IconButton icon={X} label={t("清空标签筛选")} disabled={disabled} onClick={() => change([])} />}
     <div className="ml-auto flex items-center gap-1">
+      {onDensityChange && <IconButton icon={density === "compact" ? LayoutGrid : Grid3x3} className="liked-density-toggle" label={density === "compact" ? t("切换到舒适网格") : t("切换到紧凑网格")} aria-pressed={density === "compact"} onClick={() => onDensityChange(density === "compact" ? "comfortable" : "compact")} />}
       <Select value={sort} disabled={disabled} onValueChange={next => runUiCommand("liked-sort", { sort: next })}>
         <SelectTrigger size="sm" aria-label={t("喜欢图片排序")} data-tooltip-hover-only="" data-tooltip={sort === "score" ? t("偏好评分使用图片缓存，点击刷新后更新。") : t("按时间从新到旧排列。")}><SelectValue /></SelectTrigger>
         <SelectContent><SelectItem value="latest">{t("最新优先")}</SelectItem><SelectItem value="score">{t("偏好评分")}</SelectItem></SelectContent>

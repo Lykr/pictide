@@ -31,14 +31,16 @@ class PromptPreparation:
             if not record or not record['result'] or record['document']['signature'] != signature or record['document']['candidate'] != semantic:
                 raise ConflictError('Prompt preview is out of date. Prepare a new preview.')
             return record['result']
-        if previous and previous.get('rendered', {}).get('signature') == signature:
-            if all(previous.get(k) == semantic[k] for k in semantic) and mode in ('along', 'stay'):
-                return previous['rendered']
-        else:
-            previous = None
-        document = {'signature': signature, 'candidate': semantic, 'mode': mode,
-                    'previous': previous if mode == 'along' else None}
         async with self.lock:
+            settings = await asyncio.to_thread(self.store.settings, llm_id)
+            signature = fingerprint({'backend': backend, 'llm_revision': settings['revision']})
+            if previous and previous.get('rendered', {}).get('signature') == signature:
+                if all(previous.get(k) == semantic[k] for k in semantic) and mode in ('along', 'stay'):
+                    return previous['rendered']
+            else:
+                previous = None
+            document = {'signature': signature, 'candidate': semantic, 'mode': mode,
+                        'previous': previous if mode == 'along' else None}
             record = await asyncio.to_thread(self.store.reserve, identifier, fingerprint(document), document)
             if record['result']:
                 return record['result']

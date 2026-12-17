@@ -194,10 +194,10 @@ class ComfyProcess:
             if self.job is not None:
                 self.job.close()
                 self.job = None
-            elif process is not None and sys.platform != 'win32':
+            elif process is not None and sys.platform != 'win32' and process.poll() is None:
                 try:
                     os.killpg(process.pid, signal.SIGTERM)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
                     pass
             if process is not None:
                 try:
@@ -205,14 +205,13 @@ class ComfyProcess:
                         process.terminate()
                     process.wait(timeout=10)
                 except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
-                finally:
                     if sys.platform != 'win32':
                         try:
                             os.killpg(process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
+                        except (ProcessLookupError, PermissionError):
                             pass
+                    process.kill()
+                    process.wait(timeout=5)
                 if self.output is not None:
                     self.output.close()
                     self.output = None

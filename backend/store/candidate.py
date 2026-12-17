@@ -17,6 +17,12 @@ CREATE INDEX IF NOT EXISTS correlations_b ON correlations(tag_b,tag_a);
 CREATE TABLE IF NOT EXISTS dataset(
  id INTEGER PRIMARY KEY CHECK(id=1), source TEXT, revision TEXT, post_count INTEGER, status TEXT,
  min_cooccurrence INTEGER NOT NULL CHECK(min_cooccurrence >= 1));
+CREATE TABLE IF NOT EXISTS tag_types(
+ id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS tag_type_members(
+ type_id INTEGER NOT NULL, tag_id INTEGER NOT NULL,
+ PRIMARY KEY(type_id,tag_id)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS tag_type_members_tag ON tag_type_members(tag_id,type_id);
 """
 
 
@@ -28,6 +34,8 @@ class SQLiteCandidateStore:
         with self.connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS presets("
                        "id TEXT PRIMARY KEY, name TEXT NOT NULL, document TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS custom_tag_types("
+                       "id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, tags TEXT NOT NULL)")
             if self.library_path == self.path:
                 db.executescript(STATISTICS_SCHEMA)
 
@@ -157,6 +165,126 @@ class SQLiteCandidateStore:
         with self.connect() as db:
             deleted = db.execute("DELETE FROM presets WHERE id=?", (preset_id,)).rowcount > 0
         return dict(deleted=deleted, id=preset_id)
+
+    @staticmethod
+    def _has_tag_types(db):
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        return {"tag_types", "tag_type_members"} <= tables
+
+    def list_tag_types(self, query=""):
+        needle = query.strip().lower().replace("_", " ")
+        matches = lambda name: not needle or needle in name.lower().replace("_", " ").replace(":", " ")
+        result = []
+        with self.connect() as db:
+            for row in db.execute("SELECT id, name, tags FROM custom_tag_types ORDER BY lower(name)"):
+                tags = json.loads(row["tags"])
+                if matches(row["name"]):
+                    result.append(dict(id="custom:" + row["id"], name=row["name"], source="custom",
+                                       count=len(tags), tags=tags))
+        with self.connect_library() as db:
+            if self._has_tag_types(db):
+                rows = db.execute("""
+                    SELECT t.name, count(m.tag_id) AS member_count
+                    FROM tag_types t
+                    LEFT JOIN tag_type_members m ON m.type_id=t.id
+                    GROUP BY t.id, t.name
+                    HAVING member_count > 0
+                    ORDER BY t.name
+                """).fetchall()
+                for row in rows:
+                    if matches(row["name"]):
+                        result.append(dict(id="builtin:" + row["name"], name=row["name"], source="builtin",
+                                           count=row["member_count"]))
+        return result
+
+    def get_tag_type(self, type_id):
+        if not isinstance(type_id, str):
+            return None
+        if type_id.startswith("custom:"):
+            raw_id = type_id[len("custom:"):]
+            with self.connect() as db:
+                row = db.execute("SELECT id, name, tags FROM custom_tag_types WHERE id=?", (raw_id,)).fetchone()
+            if row is None:
+                return None
+            tags = json.loads(row["tags"])
+            found = {tag["name"]: tag["id"] for tag in self.find_tags(tags)}
+            tag_ids = []
+            extra_texts = []
+            for text in tags:
+                key = text.replace(" ", "_")
+                if key in found:
+                    tag_ids.append(found[key])
+                else:
+                    extra_texts.append(text)
+            return dict(id=type_id, name=row["name"], source="custom", count=len(tags),
+                        tags=tags, tag_ids=tuple(dict.fromkeys(tag_ids)), extra_texts=tuple(extra_texts))
+        if type_id.startswith("builtin:"):
+            name = type_id[len("builtin:"):]
+            with self.connect_library() as db:
+                if not self._has_tag_types(db):
+                    return None
+                row = db.execute("SELECT id, name FROM tag_types WHERE name=?", (name,)).fetchone()
+                if row is None:
+                    return None
+                tag_ids = tuple(r[0] for r in db.execute(
+                    "SELECT tag_id FROM tag_type_members WHERE type_id=? ORDER BY tag_id", (row["id"],)))
+            return dict(id=type_id, name=row["name"], source="builtin", count=len(tag_ids),
+                        tag_ids=tag_ids, extra_texts=())
+        return None
+
+    def resolve_tag_types(self, names):
+        cleaned = [name.strip().replace("_", " ") for name in names if isinstance(name, str) and name.strip()]
+        if not cleaned:
+            return {}
+        by_key = {text.lower(): text for text in cleaned}
+        underscore_to_key = {text.replace(" ", "_"): text.lower() for text in cleaned}
+        result = {text.lower(): [] for text in cleaned}
+        with self.connect_library() as db:
+            if self._has_tag_types(db):
+                lookups = sorted(underscore_to_key)
+                for offset in range(0, len(lookups), 400):
+                    batch = lookups[offset:offset + 400]
+                    marks = ",".join("?" for _ in batch)
+                    rows = db.execute(f"""
+                        SELECT g.name AS tag_name, t.name AS type_name
+                        FROM tags g
+                        JOIN tag_type_members m ON m.tag_id=g.id
+                        JOIN tag_types t ON t.id=m.type_id
+                        WHERE g.name IN ({marks})
+                        ORDER BY t.name
+                    """, batch).fetchall()
+                    for row in rows:
+                        key = underscore_to_key.get(row["tag_name"])
+                        if key is not None:
+                            result[key].append(dict(id="builtin:" + row["type_name"], name=row["type_name"], source="builtin"))
+        with self.connect() as db:
+            for row in db.execute("SELECT id, name, tags FROM custom_tag_types ORDER BY lower(name)"):
+                entry = dict(id="custom:" + row["id"], name=row["name"], source="custom")
+                for tag in json.loads(row["tags"]):
+                    key = tag.strip().replace("_", " ").lower()
+                    if key in result:
+                        result[key].append(entry)
+        return {by_key[key]: items for key, items in result.items() if items}
+
+    def save_custom_tag_type(self, type_id, name, tags):
+        raw_id = type_id[len("custom:"):] if isinstance(type_id, str) and type_id.startswith("custom:") else (type_id or uuid.uuid4().hex)
+        payload = json.dumps(tags, ensure_ascii=False, allow_nan=False)
+        with self.connect() as db:
+            conflict = db.execute("SELECT id FROM custom_tag_types WHERE lower(name)=lower(?) AND id!=?", (name, raw_id)).fetchone()
+            if conflict is not None:
+                raise ValueError(f"标签类型「{name}」已存在。")
+            db.execute(
+                "INSERT INTO custom_tag_types(id, name, tags) VALUES(?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET name=excluded.name, tags=excluded.tags",
+                (raw_id, name, payload),
+            )
+        return dict(id="custom:" + raw_id, name=name, source="custom", count=len(tags), tags=list(tags))
+
+    def delete_custom_tag_type(self, type_id):
+        raw_id = type_id[len("custom:"):] if isinstance(type_id, str) and type_id.startswith("custom:") else type_id
+        with self.connect() as db:
+            deleted = db.execute("DELETE FROM custom_tag_types WHERE id=?", (raw_id,)).rowcount > 0
+        return dict(deleted=deleted, id="custom:" + str(raw_id))
 
     def dataset_status(self):
         with self.connect_library() as db:

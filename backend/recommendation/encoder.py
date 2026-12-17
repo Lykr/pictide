@@ -1,7 +1,7 @@
 """Offline-only MiniLM ONNX CPU adapter. Importing the host loads no ML runtime."""
 import hashlib
 import importlib.util
-from importlib.metadata import version as package_version
+from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 from threading import RLock
 
@@ -60,7 +60,7 @@ class MiniLMEncoder:
                     raise RuntimeError(self._runtime_error)
                 self.error = None
                 return True
-            except (ImportError, OSError, ValueError, RuntimeError) as error:
+            except (ImportError, PackageNotFoundError, OSError, ValueError, RuntimeError) as error:
                 self.error = str(error)
                 return False
 

@@ -56,7 +56,10 @@ def notify_launcher(status):
     if destination:
         if status == 'ready':
             finish_desktop_output()
-        Path(destination).write_text(status, encoding='utf-8')
+        target = Path(destination)
+        temporary = target.with_name(target.name + '.part')
+        temporary.write_text(status, encoding='utf-8')
+        temporary.replace(target)
         return True
     return False
 
@@ -117,7 +120,12 @@ def _launch_desktop(arguments, paths):
                     if capture.tell() + len(chunk) > LOG_MAX_BYTES:
                         capture.seek(0); capture.truncate()
                     capture.write(chunk); capture.flush()
-                    print(decoder.decode(chunk), end='', flush=True)
+                    text = decoder.decode(chunk)
+                    try:
+                        print(text, end='', flush=True)
+                    except UnicodeEncodeError:
+                        encoding = getattr(sys.stdout, 'encoding', None) or 'utf-8'
+                        print(text.encode(encoding, errors='replace').decode(encoding, errors='replace'), end='', flush=True)
                 return chunk
             while True:
                 drain()
@@ -128,6 +136,7 @@ def _launch_desktop(arguments, paths):
                 if process.poll() is not None:
                     while drain():
                         pass
+                    state = status.read_text(encoding='utf-8') if status.exists() else state
                     if state == 'console':
                         succeeded = True
                         return False

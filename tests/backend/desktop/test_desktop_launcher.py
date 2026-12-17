@@ -97,6 +97,8 @@ class DesktopSocketSmoke(unittest.TestCase):
                     reserve_desktop_socket('127.0.0.1', server.getsockname()[1])
                 for callback in app.on_startup:
                     asyncio.run(callback(app))
+                if options.get('on_ready'):
+                    asyncio.run(options['on_ready'](app))
                 self.assertEqual(status.read_text(), 'ready')
             with patch('backend.host.sys.platform', 'darwin'), patch('backend.host.sys.stdout', Mock()), \
                     patch('backend.host.sys.stderr', Mock()), patch('backend.host.DataPaths', return_value=paths), \

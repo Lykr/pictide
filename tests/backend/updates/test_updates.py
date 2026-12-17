@@ -230,7 +230,7 @@ class DownloadTests(unittest.IsolatedAsyncioTestCase):
                     download.assert_not_called()
                     launch.assert_not_called()
                     if running:
-                        request.assert_called_once_with('http://127.0.0.1:1/api/updates/check', method='POST')
+                        request.assert_called_once_with('http://127.0.0.1:1/api/updates/check', method='POST', timeout=60)
 
     async def test_cli_update_uses_the_shared_verified_download_and_install_plan(self):
         from backend.update_cli import run

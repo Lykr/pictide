@@ -54,5 +54,16 @@
         "sha256": "165c55634266be99a4429091fef48ab3e6db33acfeaad7107035ddfe5ce65f2b"
       }
     ]
+  },
+  "taxonomy": {
+    "source": "Mexes/danbooru-tag-taxonomy",
+    "revision": "60652e06f1b50af7ab3ab0f13c63e7082fdfd9e3",
+    "files": [
+      {
+        "path": "tags.csv",
+        "bytes": 9135840,
+        "sha256": "48400396ff964ae13f427d2ba290601f619986960ed2504966de37b8d5f128f1"
+      }
+    ]
   }
 }

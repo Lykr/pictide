@@ -59,7 +59,7 @@ async def run(args):
         record = await asyncio.to_thread(running_instance, paths, service.installation)
         if record:
             base = record['url'] + '/api/updates'
-            result = await asyncio.to_thread(local_json, base + '/check', method='POST')
+            result = await asyncio.to_thread(local_json, base + '/check', method='POST', timeout=60)
             if result.get('error'):
                 raise ValueError(result['error'])
             if result['phase'] == 'current':
@@ -74,7 +74,7 @@ async def run(args):
                 result = await asyncio.to_thread(local_json, base)
             if result['phase'] != 'ready':
                 raise ValueError(result.get('error') or 'Update is not ready')
-            await asyncio.to_thread(local_json, base + '/install', method='POST', payload={'initiator_pid': os.getpid()})
+            await asyncio.to_thread(local_json, base + '/install', method='POST', payload={'initiator_pid': os.getpid()}, timeout=120)
         else:
             paths.ensure()
             if await asyncio.to_thread(unfinished_jobs, paths.database):

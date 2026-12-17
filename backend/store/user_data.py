@@ -1,5 +1,6 @@
 """Portable archives for liked images, feedback, and learned preferences."""
 import base64
+from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -41,10 +42,12 @@ def _timestamp(value, label):
     if not isinstance(value, str) or len(value) > 64:
         raise ValidationError(f"{label} is invalid.")
     try:
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         raise ValidationError(f"{label} is invalid.") from None
-    return value
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
 def _identifier(value, label):
@@ -113,21 +116,22 @@ def _recommendation_snapshot(db, feature_version):
         "SELECT artifact_id,revision,value,candidate FROM recommendation_evidence "
         "WHERE user_id='local' AND feature_version=? ORDER BY revision",
         (feature_version,)).fetchall()
-    # Restore needs the latest event for each artifact plus the exact revisions
-    # referenced by evidence. Older journal entries are not transferable state.
+    reset = db.execute("SELECT revision,event_floor,reset_at FROM recommendation_resets "
+                       "WHERE user_id='local'").fetchone()
+    reset_floor = reset["event_floor"] if reset else 0
+    # Restore needs the latest post-reset event for each artifact plus the exact
+    # revisions referenced by evidence. Older/pre-reset entries are not exported.
     events = db.execute("""
         SELECT e.revision,e.artifact_id,e.value,e.candidate
         FROM recommendation_events e
         WHERE e.user_id='local' AND (
             e.revision IN (SELECT revision FROM recommendation_evidence
                            WHERE user_id='local' AND feature_version=?)
-            OR e.revision = (SELECT MAX(newer.revision)
-                             FROM recommendation_events newer
-                             WHERE newer.user_id=e.user_id
-                               AND newer.artifact_id=e.artifact_id))
-        ORDER BY e.revision""", (feature_version,)).fetchall()
-    reset = db.execute("SELECT revision,event_floor,reset_at FROM recommendation_resets "
-                       "WHERE user_id='local'").fetchone()
+            OR (e.revision > ? AND e.revision = (SELECT MAX(newer.revision)
+                                                 FROM recommendation_events newer
+                                                 WHERE newer.user_id=e.user_id
+                                                   AND newer.artifact_id=e.artifact_id)))
+        ORDER BY e.revision""", (feature_version, reset_floor)).fetchall()
     score_range = db.execute(
         "SELECT score_min,score_max FROM recommendation_score_range "
         "WHERE user_id='local' AND feature_version=? AND policy_version=?",
@@ -358,12 +362,16 @@ def _verify_archive(archive, manifest, data, names):
         declared[name] = (size, digest)
     if set(names) - {"manifest.json"} != set(declared):
         raise ValidationError("The user-data archive contains files not listed in its manifest.")
+    total_actual = 0
     for name, (size, digest) in declared.items():
         actual = hashlib.sha256()
         actual_size = 0
         with archive.open(name) as stream:
             while chunk := stream.read(1024 * 1024):
                 actual_size += len(chunk)
+                total_actual += len(chunk)
+                if actual_size > size or total_actual > MAX_EXPANDED_BYTES:
+                    raise ValidationError(f"User-data archive size exceeded for {name}.")
                 actual.update(chunk)
         if actual_size != size or actual.hexdigest() != digest:
             raise ValidationError(f"User-data archive checksum mismatch for {name}.")
@@ -373,6 +381,7 @@ def _verify_archive(archive, manifest, data, names):
         raise ValidationError("The user-data archive has an invalid liked-image list.")
     expected = {"data.json"}
     identifiers = set()
+    output_keys = set()
     for item in liked:
         if not isinstance(item, dict):
             raise ValidationError("The user-data archive has an invalid liked image.")
@@ -390,6 +399,10 @@ def _verify_archive(archive, manifest, data, names):
         if item["prompts"] != f"prompts/{identifier}.json":
             raise ValidationError("The user-data archive has an invalid prompt filename.")
         _validate_liked(item)
+        output_key = (item["job"]["id"], artifact["node_id"], artifact["output_index"])
+        if output_key in output_keys:
+            raise ValidationError("The user-data archive has duplicate job output entries.")
+        output_keys.add(output_key)
     if not categories["liked_images"] and liked:
         raise ValidationError("The user-data archive contains unselected liked images.")
     recommendation = data.get("recommendation")
@@ -414,7 +427,7 @@ def _validate_liked(item):
     if not isinstance(artifact.get("node_id"), str) or len(artifact["node_id"]) > 100:
         raise ValidationError("The user-data archive has an invalid image node.")
     _integer(artifact.get("output_index"), "Image output index")
-    _timestamp(artifact.get("created_at"), "Image creation time")
+    artifact["created_at"] = _timestamp(artifact.get("created_at"), "Image creation time")
     content_type = artifact.get("content_type")
     if content_type not in EXTENSIONS:
         raise ValidationError("The user-data archive has an unsupported image type.")
@@ -425,8 +438,10 @@ def _validate_liked(item):
     for key in ("positive", "negative"):
         if not isinstance(job.get(key), str):
             raise ValidationError("The user-data archive has invalid prompt text.")
-    if job.get("prompt_snapshot") is not None and not isinstance(job["prompt_snapshot"], dict):
-        raise ValidationError("The user-data archive has an invalid prompt snapshot.")
+    if job.get("prompt_snapshot") is not None:
+        snapshot = job["prompt_snapshot"]
+        if not isinstance(snapshot, dict) or not isinstance(snapshot.get("positive"), str) or not isinstance(snapshot.get("negative"), str):
+            raise ValidationError("The user-data archive has an invalid prompt snapshot.")
     _integer(job.get("seed"), "Image seed")
     for key in ("width", "height"):
         if job.get(key) is not None:
@@ -437,9 +452,12 @@ def _validate_liked(item):
         raise ValidationError("The user-data archive has invalid seed metadata.")
     if feedback.get("value") != 1:
         raise ValidationError("Only currently liked images can be imported.")
-    _timestamp(feedback.get("updated_at"), "Feedback time")
+    feedback["updated_at"] = _timestamp(feedback.get("updated_at"), "Feedback time")
     if item.get("source_candidate") is not None:
-        if not isinstance(item["source_candidate"], dict):
+        source_candidate = item["source_candidate"]
+        if (not isinstance(source_candidate, dict)
+                or not isinstance(source_candidate.get("positive"), str)
+                or not isinstance(source_candidate.get("negative"), str)):
             raise ValidationError("The user-data archive has an invalid source prompt.")
 
 
@@ -521,22 +539,25 @@ def _backup_database(paths):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     target = paths.root / "backups" / f"before-user-data-import-{stamp}" / "pictide.sqlite3"
     target.parent.mkdir(parents=True, exist_ok=True)
-    source = sqlite3.connect(paths.database)
-    destination = sqlite3.connect(target)
-    try:
+    with closing(sqlite3.connect(paths.database)) as source, closing(sqlite3.connect(target)) as destination:
         source.backup(destination)
-    finally:
-        destination.close()
-        source.close()
     return target.relative_to(paths.root).as_posix()
 
 
+def _read_bounded(archive, name, limit, error_message):
+    if archive.getinfo(name).file_size > limit:
+        raise ValidationError(error_message)
+    with archive.open(name) as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValidationError(error_message)
+    return raw
+
+
 def _read_json(archive, name, limit):
-    info = archive.getinfo(name)
-    if info.file_size > limit:
-        raise ValidationError("The user-data archive contains an oversized JSON file.")
+    raw = _read_bounded(archive, name, limit, "The user-data archive contains an oversized JSON file.")
     try:
-        return json.loads(archive.read(name).decode("utf-8-sig"))
+        return json.loads(raw.decode("utf-8-sig"))
     except (UnicodeError, json.JSONDecodeError):
         raise ValidationError("The user-data archive contains invalid JSON.") from None
 
@@ -553,9 +574,9 @@ def _hydrate_policy_state(archive, data):
         if member is None:
             continue
         member = _member(member)
-        if archive.getinfo(member).file_size > MAX_POLICY_BYTES:
-            raise ValidationError("The user-data archive contains an oversized preference matrix.")
-        state[key] = base64.b64encode(archive.read(member)).decode("ascii")
+        raw = _read_bounded(archive, member, MAX_POLICY_BYTES,
+                            "The user-data archive contains an oversized preference matrix.")
+        state[key] = base64.b64encode(raw).decode("ascii")
 
 
 def _extract(archive, member, target, paths, expected):
@@ -566,8 +587,10 @@ def _extract(archive, member, target, paths, expected):
     try:
         with os.fdopen(descriptor, "wb") as stream, archive.open(member) as source:
             while chunk := source.read(1024 * 1024):
-                digest.update(chunk)
                 size += len(chunk)
+                if size > expected["size"]:
+                    raise ValidationError(f"User-data archive size exceeded for {member}.")
+                digest.update(chunk)
                 stream.write(chunk)
         if size != expected["size"] or digest.hexdigest() != expected["sha256"]:
             raise ValidationError(f"User-data archive checksum mismatch for {member}.")
@@ -595,11 +618,14 @@ def _prepare_files(archive, data, manifest, paths, identifiers):
             extension = Path(image_member).suffix
             image = paths.images / f"import-{identifier}-{declared[image_member]['sha256'][:12]}{extension}"
             prompts = image.with_suffix(".json")
+            item_created = []
             if _extract(archive, image_member, image, paths, declared[image_member]):
                 created.append(image)
+                item_created.append(image)
             if _extract(archive, prompt_member, prompts, paths, declared[prompt_member]):
                 created.append(prompts)
-            prepared.append((item, image.relative_to(paths.root).as_posix()))
+                item_created.append(prompts)
+            prepared.append((item, image.relative_to(paths.root).as_posix(), item_created))
     except BaseException:
         for path in created:
             path.unlink(missing_ok=True)
@@ -610,15 +636,23 @@ def _prepare_files(archive, data, manifest, paths, identifiers):
 def _import_database(storage, prepared, recommendation, *, import_preferences=True,
                      migrate_preferences=False):
     imported = skipped = 0
+    skipped_files = []
     with storage.connection() as db:
         db.execute("BEGIN IMMEDIATE")
-        for item, local_path in prepared:
+        if db.execute("SELECT 1 FROM jobs WHERE status IN "
+                      "('queued','submitting','running') LIMIT 1").fetchone():
+            raise ConflictError("Finish running or queued generation tasks before importing user data.")
+        for item, local_path, item_created in prepared:
             artifact = item["artifact"]
             identifier = artifact["id"]
             if db.execute("SELECT 1 FROM artifacts WHERE id=?", (identifier,)).fetchone():
                 skipped += 1
+                skipped_files.extend(item_created)
                 continue
             job = item["job"]
+            if db.execute("SELECT 1 FROM artifacts WHERE job_id=? AND node_id=? AND output_index=?",
+                          (job["id"], artifact["node_id"], artifact["output_index"])).fetchone():
+                raise ValidationError("The user-data archive conflicts with an existing generation output.")
             existing = db.execute(
                 "SELECT revision_id,positive,negative,seed,width,height,prompt_snapshot "
                 "FROM jobs WHERE id=?", (job["id"],)).fetchone()
@@ -715,7 +749,7 @@ def _import_database(storage, prepared, recommendation, *, import_preferences=Tr
                 db.execute("INSERT INTO recommendation_resets VALUES ('local',?,?,?)",
                            (reset["revision"], floor or 0, reset["reset_at"]))
             if not migrate_preferences:
-                boundary = max(revision_map.values(), default=0)
+                boundary = max((revision_map[row["revision"]] for row in recommendation["evidence"]), default=0)
                 db.execute("INSERT INTO recommendation_learning_boundaries VALUES ('local',?,?)",
                            (boundary, datetime.now(timezone.utc).isoformat()))
             score_range = recommendation["score_range"]
@@ -723,6 +757,8 @@ def _import_database(storage, prepared, recommendation, *, import_preferences=Tr
                 db.execute("INSERT INTO recommendation_score_range VALUES ('local',?,?,?,?)",
                            (recommendation["feature_version"], recommendation["policy_version"],
                             score_range["min"], score_range["max"]))
+    for path in skipped_files:
+        path.unlink(missing_ok=True)
     return imported, skipped
 
 
@@ -734,7 +770,7 @@ def import_user_data(paths, storage, archive_path, feature_version, policy_versi
     try:
         with zipfile.ZipFile(archive_path) as archive:
             infos = archive.infolist()
-            if len(infos) > MAX_ITEMS * 2 + 2:
+            if len(infos) > MAX_ITEMS * 2 + 4:
                 raise ValidationError("The user-data archive contains too many files.")
             names = [_member(info.filename) for info in infos]
             if len(names) != len(set(names)) or "manifest.json" not in names or "data.json" not in names:

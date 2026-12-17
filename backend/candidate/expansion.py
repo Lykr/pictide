@@ -3,10 +3,11 @@ import threading
 
 
 class PreparedGeneration:
-    def __init__(self, store, document, source_id, fixed, anchors, negative, allowed_ids, previous):
+    def __init__(self, store, document, source_id, fixed, anchors, negative, allowed_ids, previous, pinned_types=()):
         self.store, self.document, self.source_id = store, document, source_id
         self.fixed, self.anchors, self.negative = fixed, anchors, negative
         self.allowed_ids, self.previous = allowed_ids, previous
+        self.pinned_types = tuple(pinned_types)
         self._tags = None
         self._base = None
         self._tags_lock = threading.Lock()

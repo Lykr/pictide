@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .contracts import Candidate, TagSnapshot
 from .rounds import integer, MAX_SEED, MAX_SEQUENCE_STEP
+from .service import clean_tag_text, keyword_text
 
 
 class CooccurrenceCandidateProvider:
@@ -29,12 +30,17 @@ class CooccurrenceCandidateProvider:
         if "document" not in context:
             context["document"] = self.service.load_preset(context["preset_id"])["document"]
         pinned = constraints.get("pinned_positive", [])
-        if pinned:
+        excluded = constraints.get("excluded_positive", ())
+        pinned_types = tuple(constraints.get("pinned_types", ()))
+        if pinned or pinned_types:
             document = dict(context["document"])
-            document["base_positive"] = list(dict.fromkeys(
-                text.strip().replace("_", " ") for text in [*document["base_positive"], *pinned]))
-            document["max_tags"] = max(document["max_tags"], len(document["base_positive"]))
-            document["min_tags"] = max(document["min_tags"], len(document["base_positive"]))
+            excluded_keys = {keyword_text(text) for text in excluded if keyword_text(text)}
+            combined = list(dict.fromkeys(
+                clean_tag_text(text) for text in [*document["base_positive"], *pinned] if clean_tag_text(text)))
+            effective_count = sum(1 for text in combined if keyword_text(text) not in excluded_keys) + len(pinned_types)
+            document["base_positive"] = combined
+            document["max_tags"] = max(document["max_tags"], effective_count)
+            document["min_tags"] = max(document["min_tags"], effective_count)
             context["document"] = document
         allowed = constraints.get("allowed_positive_tags")
         allowed_ids = None if allowed is None else frozenset(
@@ -46,14 +52,19 @@ class CooccurrenceCandidateProvider:
                 # Each option advances from the selected combination, never another pool member.
                 frame["mode"] = "fixed_seed" if frame.get("mode") == "fixed_seed" else "random_each_run"
             if frame.get("mode") == "sequence":
-                frame["sequence_step"] = min(MAX_SEQUENCE_STEP, frame.get("sequence_step", 0)+index)
+                step = frame.get("sequence_step", 0) + index
+                if step > MAX_SEQUENCE_STEP:
+                    if frames:
+                        break
+                    step = MAX_SEQUENCE_STEP
+                frame["sequence_step"] = step
             elif frame.get("mode") == "fixed_seed":
                 frame["seed"] = (frame.get("seed", 0)+index) % (MAX_SEED+1)
             frames.append(frame)
 
         prepared = self.service._prepare_generation(
             frames[0], allowed_ids, previous if prompt_mode == "along" else None,
-            excluded_positive=constraints.get("excluded_positive", ()))
+            excluded_positive=excluded, pinned_types=pinned_types)
 
         def generate_one(frame):
             result = self.service._generate_prepared(prepared, frame)

@@ -7,10 +7,13 @@ export function destinationIndex(index, length, direction) {
 }
 
 export function keyboardAction(event, context) {
-  if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || context.editing || context.dialogOpen || !['feed', 'liked', 'generate'].includes(context.view) || context.feedbackPending) return null;
+  if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || context.editing || context.dialogOpen) return null;
+  if (event.key === '?') return 'shortcuts';
+  if (event.shiftKey || !['feed', 'liked', 'generate'].includes(context.view) || context.feedbackPending) return null;
   if (['feed', 'generate', 'liked'].includes(context.view) && (event.key === ' ' || event.key === 'Spacebar')) return 'privacy';
   if (['generate', 'liked'].includes(context.view)) return null;
-  return { ArrowLeft: 'older', ArrowRight: 'newer', ArrowUp: 'increase', ArrowDown: 'decrease' }[event.key] || null;
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  return { ArrowLeft: 'older', ArrowRight: 'newer', ArrowUp: 'increase', ArrowDown: 'decrease', p: 'playback', a: 'anchors', i: 'info', f: 'immersive' }[key] || null;
 }
 
 export function feedbackValue(current, target, toggle = true) {

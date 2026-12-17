@@ -72,6 +72,7 @@ class ChatGPTClient:
         self.credentials = credentials
         self.on_connected = on_connected
         self.attempts = {}
+        self._attempt_lock = asyncio.Lock()
 
     async def request(self, method, url, **kwargs):
         try:
@@ -96,59 +97,65 @@ class ChatGPTClient:
             return {key: public_account(record) for key, record in document['accounts'].items()}
 
     async def start(self, identifier):
-        await self.cancel(identifier)
-        self.attempts = {key: value for key, value in self.attempts.items()
-                         if value.get('runner') or time.time() < value['expires']}
-        if sum(a['status'] == 'pending' for a in self.attempts.values()) >= 5:
-            raise ValidationError('Finish an existing ChatGPT sign-in first.')
-        async with self.credentials.transaction() as document:
-            host = document.setdefault('host_id', 'urn:uuid:' + str(uuid.uuid4()))
-            old = dict(document['accounts'].get(identifier, {}))
-            self.credentials.write(document)
-        verifier = secrets.token_urlsafe(48)
-        attempt = {'status': 'pending', 'state': secrets.token_urlsafe(32), 'nonce': secrets.token_urlsafe(32),
-                   'verifier': verifier, 'client_id': old.get('client_id'), 'subject': old.get('subject'),
-                   'expires': time.time() + 600, 'runner': None, 'timer': None}
-        callback_app = web.Application()
-        async def callback(request):
-            return await self.callback(identifier, attempt, request)
-        callback_app.router.add_get('/auth/callback', callback)
-        runner = web.AppRunner(callback_app, access_log=None)
-        await runner.setup()
-        try:
-            site = web.TCPSite(runner, '127.0.0.1', 0)
-            await site.start()
-            port = runner.addresses[0][1]
-        except BaseException:
-            await runner.cleanup()
-            raise
-        attempt['runner'] = runner
-        attempt['redirect_uri'] = f'http://127.0.0.1:{port}/auth/callback'
-        self.attempts[identifier] = attempt
-        params = {'client_id': old.get('client_id') or 'dynamic_agent_client', 'ext_agent_host_id': host,
-                  'response_type': 'code', 'redirect_uri': attempt['redirect_uri'], 'scope': SCOPES,
-                  'resource': RESOURCE, 'state': attempt['state'], 'nonce': attempt['nonce'],
-                  'code_challenge_method': 'S256',
-                  'code_challenge': base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')}
-        if not old.get('client_id'):
-            params['agent_name_hint'] = 'Pictide'
-        else:
-            if old.get('email'):
-                params['login_hint'] = old['email']
-            if PERMISSION not in old.get('scopes', []):
-                params['prompt'] = 'consent'
-        attempt['timer'] = asyncio.get_running_loop().call_later(600, lambda: asyncio.create_task(self.cancel(identifier, 'expired')))
-        return {'authorization_url': ISSUER + '/api/accounts/authorize?' + urlencode(params)}
-
-    async def cancel(self, identifier, status='cancelled'):
-        attempt = self.attempts.get(identifier)
-        if attempt:
-            attempt['status'] = status
-            if attempt['timer']:
-                attempt['timer'].cancel()
-            if attempt['runner']:
-                runner, attempt['runner'] = attempt['runner'], None
+        async with self._attempt_lock:
+            await self._cancel_locked(identifier)
+            self.attempts = {key: value for key, value in self.attempts.items()
+                             if value.get('runner') or time.time() < value['expires']}
+            if sum(a['status'] == 'pending' for a in self.attempts.values()) >= 5:
+                raise ValidationError('Finish an existing ChatGPT sign-in first.')
+            async with self.credentials.transaction() as document:
+                host = document.setdefault('host_id', 'urn:uuid:' + str(uuid.uuid4()))
+                old = dict(document['accounts'].get(identifier, {}))
+                self.credentials.write(document)
+            verifier = secrets.token_urlsafe(48)
+            attempt = {'status': 'pending', 'state': secrets.token_urlsafe(32), 'nonce': secrets.token_urlsafe(32),
+                       'verifier': verifier, 'client_id': old.get('client_id'), 'subject': old.get('subject'),
+                       'expires': time.time() + 600, 'runner': None, 'timer': None, 'close_timer': None}
+            callback_app = web.Application()
+            async def callback(request):
+                return await self.callback(identifier, attempt, request)
+            callback_app.router.add_get('/auth/callback', callback)
+            runner = web.AppRunner(callback_app, access_log=None)
+            await runner.setup()
+            try:
+                site = web.TCPSite(runner, '127.0.0.1', 0)
+                await site.start()
+                port = runner.addresses[0][1]
+            except BaseException:
                 await runner.cleanup()
+                raise
+            attempt['runner'] = runner
+            attempt['redirect_uri'] = f'http://127.0.0.1:{port}/auth/callback'
+            self.attempts[identifier] = attempt
+            params = {'client_id': old.get('client_id') or 'dynamic_agent_client', 'ext_agent_host_id': host,
+                      'response_type': 'code', 'redirect_uri': attempt['redirect_uri'], 'scope': SCOPES,
+                      'resource': RESOURCE, 'state': attempt['state'], 'nonce': attempt['nonce'],
+                      'code_challenge_method': 'S256',
+                      'code_challenge': base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')}
+            if not old.get('client_id'):
+                params['agent_name_hint'] = 'Pictide'
+            else:
+                if old.get('email'):
+                    params['login_hint'] = old['email']
+                if PERMISSION not in old.get('scopes', []):
+                    params['prompt'] = 'consent'
+            attempt['timer'] = asyncio.get_running_loop().call_later(
+                600, lambda attempt=attempt: asyncio.create_task(self.cancel(identifier, 'expired', expected=attempt)))
+            return {'authorization_url': ISSUER + '/api/accounts/authorize?' + urlencode(params)}
+
+    async def _cancel_locked(self, identifier, status='cancelled', expected=None):
+        attempt = self.attempts.get(identifier)
+        if attempt and (expected is None or attempt is expected):
+            attempt['status'] = status
+            for key in ('timer', 'close_timer'):
+                if attempt.get(key):
+                    attempt[key].cancel()
+                    attempt[key] = None
+            await self._close_attempt(attempt)
+
+    async def cancel(self, identifier, status='cancelled', expected=None):
+        async with self._attempt_lock:
+            await self._cancel_locked(identifier, status, expected=expected)
 
     def status(self, identifier):
         attempt = self.attempts.get(identifier, {})
@@ -197,13 +204,17 @@ class ChatGPTClient:
                 self.credentials.write(document)
             attempt['status'] = 'connected'
             message = 'Connected. Return to Pictide to select a model. / 已连接，请返回 Pictide 选择模型。'
-        except (ValidationError, ConflictError, ValueError, KeyError, TypeError, OSError, jwt.PyJWTError) as error:
-            attempt['status'] = 'cancelled' if request.query.get('error') == 'access_denied' else 'failed'
-            attempt['error'] = str(error) if isinstance(error, ValidationError) else 'ChatGPT sign-in could not be verified. Please sign in again.'
+        except (ValidationError, ConflictError, ValueError, KeyError, TypeError, AttributeError, OSError, jwt.PyJWTError) as error:
+            if attempt['status'] == 'exchanging':
+                attempt['status'] = 'cancelled' if request.query.get('error') == 'access_denied' else 'failed'
+                attempt['error'] = str(error) if isinstance(error, ValidationError) else 'ChatGPT sign-in could not be verified. Please sign in again.'
             message = 'Sign-in failed. Return to Pictide and try again. / 登录失败，请返回 Pictide 重试。'
         finally:
-            attempt['timer'].cancel()
-            asyncio.get_running_loop().call_later(.2, lambda: asyncio.create_task(self._close_attempt(attempt)))
+            if attempt.get('timer'):
+                attempt['timer'].cancel()
+                attempt['timer'] = None
+            attempt['close_timer'] = asyncio.get_running_loop().call_later(
+                .2, lambda: asyncio.create_task(self._close_attempt(attempt)))
         return web.Response(text=message, headers=headers)
 
     async def _close_attempt(self, attempt):
@@ -220,7 +231,10 @@ class ChatGPTClient:
         header = jwt.get_unverified_header(token)
         if header.get('alg') != 'RS256':
             raise ValidationError('Unsupported ChatGPT identity signature.')
-        keys = [key for key in jwks.get('keys', []) if key.get('kid') == header.get('kid') and key.get('kty') == 'RSA']
+        raw_keys = jwks.get('keys') if isinstance(jwks, dict) else None
+        if not isinstance(raw_keys, list):
+            raise ValidationError('ChatGPT identity signing key is unavailable.')
+        keys = [key for key in raw_keys if isinstance(key, dict) and key.get('kid') == header.get('kid') and key.get('kty') == 'RSA']
         if len(keys) != 1:
             raise ValidationError('ChatGPT identity signing key is unavailable.')
         identity = jwt.decode(token, jwt.PyJWK(keys[0]).key, algorithms=['RS256'], audience=client_id,
@@ -245,9 +259,9 @@ class ChatGPTClient:
                for key in ('access_token', 'refresh_token', 'id_token', 'scope') if key in tokens):
             raise ValidationError('ChatGPT returned invalid credentials.')
         expires = tokens.get('expires_in')
-        if not isinstance(expires, (float, int)) or not 0 < expires <= 365 * 86400:
+        if isinstance(expires, bool) or not isinstance(expires, (float, int)) or not 0 < expires <= 365 * 86400:
             raise ValidationError('ChatGPT returned invalid token expiry.')
-        record.update({key: tokens[key] for key in ('access_token', 'refresh_token', 'id_token') if key in tokens})
+        record.update({key: tokens[key] for key in ('access_token', 'refresh_token', 'id_token') if tokens.get(key)})
         record['expires_at'] = time.time() + expires
         record['scopes'] = tokens['scope'].split() if 'scope' in tokens else record.get('scopes', [])
         return record
@@ -266,7 +280,7 @@ class ChatGPTClient:
                     error = tokens.get('error') if isinstance(tokens, dict) else ''
                     if isinstance(error, dict):
                         error = error.get('code')
-                    if error in TERMINAL_REFRESH:
+                    if isinstance(error, str) and error in TERMINAL_REFRESH:
                         for key in ('access_token', 'refresh_token', 'id_token'):
                             record.pop(key, None)
                         self.credentials.write(document)
@@ -283,8 +297,11 @@ class ChatGPTClient:
         status, data = await self.request('GET', RESOURCE + '/models', headers={'Authorization': 'Bearer ' + token})
         if status != 200:
             raise remote_error(status, data)
+        rows = data.get('models') if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise ValidationError('ChatGPT returned an invalid model list.')
         return [{'value': row['slug'], 'label': row.get('display_name', row['slug'])}
-                for row in data.get('models', []) if row.get('visibility') == 'list' and isinstance(row.get('slug'), str)]
+                for row in rows if isinstance(row, dict) and row.get('visibility') == 'list' and isinstance(row.get('slug'), str)]
 
     async def disconnect(self, identifier):
         await self.cancel(identifier)
@@ -294,8 +311,8 @@ class ChatGPTClient:
             if record.get('refresh_token'):
                 try:
                     status, metadata = await self.request('GET', ISSUER + '/.well-known/openid-configuration')
-                    url = metadata.get('revocation_endpoint', '')
-                    if status != 200 or not url.startswith(ISSUER + '/'):
+                    url = metadata.get('revocation_endpoint', '') if isinstance(metadata, dict) else ''
+                    if status != 200 or not isinstance(url, str) or not url.startswith(ISSUER + '/'):
                         raise ValidationError('Revocation endpoint unavailable.')
                     for delay in (0, .5):
                         if delay:

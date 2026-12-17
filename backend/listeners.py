@@ -28,6 +28,7 @@ def lan_addresses():
     return sorted({address for address in addresses
                    if ipaddress.ip_address(address).is_private
                    and not ipaddress.ip_address(address).is_loopback
+                   and not ipaddress.ip_address(address).is_link_local
                    and not ipaddress.ip_address(address).is_unspecified}, key=lambda address: (address != primary, address))
 
 
@@ -86,19 +87,20 @@ class NetworkAccess:
                 for transport in tuple(self.transports):
                     transport.close()
                 self.transports.clear()
-                for site in self.sites:
-                    await site.stop()
-                self.sites.clear()
+                while self.sites:
+                    await self.sites.pop().stop()
             logging.getLogger('backend').info('LAN access enabled=%s port=%s', enabled, self.port)
             return await self.status()
 
 
-def run_server(app, *, host='127.0.0.1', port=8189, sock=None):
+def run_server(app, *, host='127.0.0.1', port=8189, sock=None, on_ready=None):
     async def serve():
         runner = web.AppRunner(app, access_log=None, handle_signals=True)
         try:
             await runner.setup()
             await app[NETWORK].start(runner, host=host, port=port, sock=sock)
+            if on_ready is not None:
+                await on_ready(app)
             await asyncio.Event().wait()
         finally:
             await runner.cleanup()

@@ -2,55 +2,55 @@
   "editions": {
     "filtered": {
       "profile": "corpus/profiles/compact.json",
-      "fingerprint": "a6d094bdf1e3c1614581320753536b03f651fe79f357e8519f71a26b92cce3ff",
+      "fingerprint": "c09db6eaa7383848bcf23b048a86d326863220126e54cf7bfb70f8a4740481f4",
       "file": {
         "path": "pictide-vocabulary-filtered.sqlite3",
-        "bytes": 18518016,
-        "sha256": "d6dada523525d1811a90c49fa5b1490781639a331ac18d1fc6c36b44d62360f0"
+        "bytes": 18841600,
+        "sha256": "0717c563fd5fcea87ee92ef9676e7146df38dfa6a06c952fc197792cf9bd270f"
       },
       "report": {
         "path": "pictide-vocabulary-filtered.report.json",
-        "bytes": 3171,
-        "sha256": "bd8ca08cc5de7268820a5e1c67e9800bbf640b865b89212244390d63d904127a"
+        "bytes": 3673,
+        "sha256": "215cade8d51fe35a60fd9ae5c169ebe8824a1e5aee386d7d97bedb2a483833ac"
       }
     },
     "all-ratings": {
       "profile": "corpus/profiles/all-ratings.json",
-      "fingerprint": "4217b20579ad4c9074464bfcb320bacaa104e5bd4f601c0bc7acf3d50b4e16a0",
+      "fingerprint": "bf3c21ee1e3ba893125a49e2b81ec656b0d2b20f82429e900e8d6ac2e9b146b1",
       "file": {
         "path": "pictide-vocabulary-all-ratings.sqlite3",
-        "bytes": 23498752,
-        "sha256": "14ce87a55f9b5eacca9be942bcda0f3992f8a143c71a5583fea68b740837bcd2"
+        "bytes": 23842816,
+        "sha256": "79db85d3d59b3aa7c6c9f7c21d3e28e951f25d7268632467319d3102818e3c81"
       },
       "report": {
         "path": "pictide-vocabulary-all-ratings.report.json",
-        "bytes": 3077,
-        "sha256": "a3851771314b9681940c07d001d2b0ece60ce415b84c6c4eea3dc43717e86436"
+        "bytes": 3579,
+        "sha256": "0eacca1b0618b0836cd11dcfb299f7d54bb5d638e48fa0f1db101f5160b32583"
       }
     }
   },
   "files": [
     {
       "path": "pictide-vocabulary-filtered.sqlite3",
-      "bytes": 18518016,
-      "sha256": "d6dada523525d1811a90c49fa5b1490781639a331ac18d1fc6c36b44d62360f0"
+      "bytes": 18841600,
+      "sha256": "0717c563fd5fcea87ee92ef9676e7146df38dfa6a06c952fc197792cf9bd270f"
     },
     {
       "path": "pictide-vocabulary-filtered.report.json",
-      "bytes": 3171,
-      "sha256": "bd8ca08cc5de7268820a5e1c67e9800bbf640b865b89212244390d63d904127a"
+      "bytes": 3673,
+      "sha256": "215cade8d51fe35a60fd9ae5c169ebe8824a1e5aee386d7d97bedb2a483833ac"
     },
     {
       "path": "pictide-vocabulary-all-ratings.sqlite3",
-      "bytes": 23498752,
-      "sha256": "14ce87a55f9b5eacca9be942bcda0f3992f8a143c71a5583fea68b740837bcd2"
+      "bytes": 23842816,
+      "sha256": "79db85d3d59b3aa7c6c9f7c21d3e28e951f25d7268632467319d3102818e3c81"
     },
     {
       "path": "pictide-vocabulary-all-ratings.report.json",
-      "bytes": 3077,
-      "sha256": "a3851771314b9681940c07d001d2b0ece60ce415b84c6c4eea3dc43717e86436"
+      "bytes": 3579,
+      "sha256": "0eacca1b0618b0836cd11dcfb299f7d54bb5d638e48fa0f1db101f5160b32583"
     }
   ],
-  "fingerprint": "fa4d623c2a7d32d2569a3e1657e4aa5b1f6937284cc42091d60c1bcc8d899c5b",
-  "release_tag": "corpus-editions-fa4d623c2a7d32d2569a3e1657e4aa5b1f6937284cc42091d60c1bcc8d899c5b"
+  "fingerprint": "ae66f4f4064b5daf85ac1304acdd82ea55be3df60e1882917f63b0c2d7ec0965",
+  "release_tag": "corpus-editions-ae66f4f4064b5daf85ac1304acdd82ea55be3df60e1882917f63b0c2d7ec0965"
 }

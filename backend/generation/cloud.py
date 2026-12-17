@@ -2,8 +2,10 @@
 import asyncio
 import base64
 import binascii
+import ipaddress
 import json
 import re
+import socket
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import aiohttp
@@ -35,6 +37,45 @@ def _url(value, label):
     if not valid or parts.username or parts.password or parts.fragment:
         raise BackendError(f"{label} must be an HTTP(S) address without credentials or fragment")
     return parts
+
+
+def _origin(parts):
+    default = 443 if parts.scheme == "https" else 80
+    return (parts.hostname or "").lower(), parts.port or default
+
+
+def _is_non_global_host(host):
+    lower = (host or "").lower().rstrip(".")
+    if not lower or lower == "localhost" or lower.endswith((".localhost", ".local")):
+        return True
+    try:
+        return not ipaddress.ip_address(lower).is_global
+    except ValueError:
+        return False
+
+
+def _resolve_global(host, port):
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        raise BackendError("Cannot resolve generated image host") from None
+    if not infos:
+        raise BackendError("Cannot resolve generated image host")
+    for info in infos:
+        if not ipaddress.ip_address(info[4][0]).is_global:
+            raise BackendError("Generated image URL points to a non-public address")
+
+
+def _safe_image_url(value, base_url):
+    parts = _url(value, "image URL")
+    base = _url(base_url, "base_url")
+    if _is_non_global_host(base.hostname):
+        if _origin(parts) != _origin(base):
+            raise BackendError("Generated image URL must match the local image API host")
+        return urlunsplit(parts)
+    if parts.scheme != "https" or _is_non_global_host(parts.hostname):
+        raise BackendError("Generated image URL must use a public HTTPS address")
+    return urlunsplit(parts)
 
 
 def validate_cloud(config, kind):
@@ -177,13 +218,13 @@ class CloudBackend:
             mime = detected
         elif url:
             try:
-                _url(url, "image URL")
+                url = _safe_image_url(url, self.config["base_url"])
             except BackendError:
                 raise BackendError("Generation service returned an invalid image URL", uncertain=True) from None
             mime = mime or "image/png"
         else:
             raise BackendError("Generation service returned no image data", uncertain=True)
-        if mime not in IMAGE_TYPES:
+        if not isinstance(mime, str) or mime not in IMAGE_TYPES:
             raise BackendError("Generation service returned an unsupported media type", uncertain=True)
         result = {"node_id": self.kind, "index": index, "filename": f"image-{index}.{IMAGE_TYPES[mime]}",
                   "subfolder": "", "type": "output"}
@@ -236,8 +277,10 @@ class CloudBackend:
             except (ValueError, binascii.Error):
                 raise BackendError("Invalid generated image data") from None
             return raw, _image_type(raw)
-        url = output.get("_url")
-        _url(url, "image URL")
+        url = _safe_image_url(output.get("_url"), self.config["base_url"])
+        parts = urlsplit(url)
+        if not _is_non_global_host(urlsplit(self.config["base_url"]).hostname):
+            await asyncio.to_thread(_resolve_global, parts.hostname, parts.port or 443)
         try:
             # Separate session: provider API credentials never reach image hosts.
             async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls_context())) as download:

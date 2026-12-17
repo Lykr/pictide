@@ -138,6 +138,7 @@ class WindowsTray:
         self._actions = {
             COMMAND_OPEN: on_open, COMMAND_LOGS: on_logs, COMMAND_EXIT: on_exit,
         }
+        self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._ready = threading.Event()
         self._stop_requested = threading.Event()
@@ -154,22 +155,26 @@ class WindowsTray:
     def start(self) -> bool:
         if sys.platform != "win32":
             return False
-        if self._thread and self._thread.is_alive():
-            self._ready.wait()
-            return self._registered
-        self._ready.clear()
-        self._stop_requested.clear()
-        self._thread = threading.Thread(target=self._run, name="pictide-tray", daemon=True)
-        self._thread.start()
+        with self._lock:
+            if self._stop_requested.is_set():
+                return False
+            if self._thread and self._thread.is_alive():
+                thread = self._thread
+            else:
+                self._ready.clear()
+                thread = self._thread = threading.Thread(target=self._run, name="pictide-tray", daemon=True)
+                thread.start()
         self._ready.wait()
         return self._registered
 
     def stop(self) -> None:
-        self._stop_requested.set()
-        if self._api and self._hwnd:
-            self._api.PostMessage(self._hwnd, WM_CLOSE, 0, 0)
-        if self._thread and self._thread is not threading.current_thread():
-            self._thread.join()
+        with self._lock:
+            self._stop_requested.set()
+            api, hwnd, thread = self._api, self._hwnd, self._thread
+        if api and hwnd:
+            api.PostMessage(hwnd, WM_CLOSE, 0, 0)
+        if thread and thread is not threading.current_thread():
+            thread.join()
 
     def _invoke(self, command: int) -> None:
         action = self._actions.get(command)

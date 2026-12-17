@@ -44,7 +44,7 @@
 .cooc-fixed-value { position: relative; min-width: 0; }
 .cooc-fixed-value input { min-width: 0; padding-right: 80px; }
 .cooc-fixed-origin { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted-foreground); }
-.cooc-number-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.cooc-number-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: end; }
 .cooc-preview { display: grid; gap: 24px; min-width: 0; }
 .cooc-preview-options { display: grid; gap: 16px; min-width: 0; }
 .cooc-preview-toolbar { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
@@ -83,10 +83,26 @@
 .cooc-relations-tooltip td:not(:first-child) { white-space: nowrap; }
 .cooc-relations-tooltip .cooc-relations-note { display: block; margin-top: 8px; opacity: .7; line-height: 1.5; }
 
+.cooc-types { display: grid; gap: 28px; min-width: 0; max-width: 920px; }
+.cooc-types-custom, .cooc-types-builtin { display: grid; gap: 12px; min-width: 0; }
+.cooc-type-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.cooc-type-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.cooc-type-readonly { min-height: 30px; padding: 4px 10px; border-radius: var(--radius-lg); border: 1px solid color-mix(in srgb, var(--tag-type-color, var(--border)) 28%, var(--border)); background: color-mix(in srgb, var(--tag-type-color, var(--muted)) 8%, var(--card)); font-size: 12px; line-height: 18px; }
+.cooc-type-count { color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.cooc-type-form { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); }
+.cooc-type-form [data-slot=command-input-wrapper] { padding: 0; }
+.cooc-type-form-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.cooc-type-form-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.cooc-type-tags { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+.cooc-type-tag-pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 6px 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--secondary); color: var(--secondary-foreground); font-size: 12px; line-height: 18px; }
+.cooc-type-tag-remove { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 999px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
+.cooc-type-tag-remove:hover { background: var(--accent); color: var(--foreground); }
+
 @media (max-width: 640px) {
   .editor-page .editor-tabs { margin-bottom: 12px; }
-  .editor-page .editor-tabs [data-slot=tabs-list] { width: 100%; }
-  .editor-page .editor-tabs [data-slot=tabs-trigger] { flex: 1; }
+  .editor-page .editor-tabs [data-slot=tabs-list] { width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .editor-page .editor-tabs [data-slot=tabs-trigger] { flex: 1 0 auto; padding-inline: 10px; white-space: nowrap; }
+  .cooc-type-form { padding: 12px; }
   .cooc-preset { margin-bottom: 16px; }
   .cooc-preset-toolbar { gap: 4px; }
   .cooc-preset-picker { flex-basis: 100%; max-width: none; }
@@ -111,6 +127,15 @@
   .editor-page.workspace-content { padding-block: 8px; }
 }
 
+.cooc-workbench[data-tab=settings] > .cooc-preview { display: none; }
+.cooc-workbench[data-tab=preview] > .cooc-settings { display: none; }
+@media (min-width: 1280px) {
+  .editor-page.workspace-content { max-width: 1440px; }
+  .cooc-workbench { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(360px, 0.95fr); gap: 28px; align-items: start; }
+  .cooc-workbench[data-tab=settings] > .cooc-preview,
+  .cooc-workbench[data-tab=preview] > .cooc-settings { display: grid; }
+  .cooc-workbench > .cooc-preview { padding-left: 24px; border-left: 1px solid var(--border); position: sticky; top: 0; }
+}
 .editor-page .pwa-library-status { display: none; }
 
 @media (display-mode: standalone) {

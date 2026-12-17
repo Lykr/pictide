@@ -6,6 +6,7 @@ import re
 import sqlite3
 from threading import RLock
 import uuid
+import zlib
 
 from ..candidate.errors import CandidateError
 from .candidate import STATISTICS_SCHEMA
@@ -55,6 +56,8 @@ class CandidateLibraries:
     def inspect(self, path, *, integrity=False):
         path = Path(path)
         key = self.stamp(path)
+        if key is None:
+            raise CandidateError("词库文件不存在。")
         cached = self._summaries.get(path)
         if cached and cached[0] == key and (not integrity or cached[2]):
             return dict(cached[1])
@@ -106,9 +109,15 @@ class CandidateLibraries:
 
     def empty_path(self):
         path = self.directory / ".empty.sqlite3"
-        if not path.exists():
-            with closing(sqlite3.connect(path)) as db:
-                db.executescript(STATISTICS_SCHEMA)
+        with self._lock:
+            if not path.exists():
+                temporary = self.directory / f".empty-{uuid.uuid4().hex}.sqlite3"
+                try:
+                    with closing(sqlite3.connect(temporary.resolve().as_uri(), uri=True)) as db:
+                        db.executescript(STATISTICS_SCHEMA)
+                    temporary.replace(path)
+                finally:
+                    temporary.unlink(missing_ok=True)
         return path
 
     def select(self, filename):
@@ -166,13 +175,18 @@ class CandidateLibraries:
                 raise CandidateError("词库最大支持 2 GiB。")
             self.inspect(source_path, integrity=True)
             with self._lock:
-                with closing(sqlite3.connect(temporary, uri=True)) as db:
+                with closing(sqlite3.connect(temporary.resolve().as_uri(), uri=True)) as db:
+                    db.execute("PRAGMA trusted_schema=OFF")
                     db.executescript(STATISTICS_SCHEMA)
                     db.execute("ATTACH DATABASE ? AS incoming", (source_path.resolve().as_uri() + "?mode=ro",))
                     with db:
                         db.execute("INSERT INTO tags SELECT id,name,post_count FROM incoming.tags")
                         db.execute("INSERT INTO correlations SELECT tag_a,tag_b,pmi,count FROM incoming.correlations")
                         db.execute("INSERT INTO dataset SELECT id,source,revision,post_count,status,min_cooccurrence FROM incoming.dataset WHERE id=1")
+                        incoming_tables = {row[0] for row in db.execute("SELECT name FROM incoming.sqlite_master WHERE type='table'")}
+                        if {"tag_types", "tag_type_members"} <= incoming_tables:
+                            db.execute("INSERT INTO tag_types SELECT id,name FROM incoming.tag_types")
+                            db.execute("INSERT INTO tag_type_members SELECT type_id,tag_id FROM incoming.tag_type_members")
                     db.execute("ANALYZE main")
                 destination = self.directory / name
                 index = 2
@@ -181,7 +195,7 @@ class CandidateLibraries:
                     index += 1
                 temporary.replace(destination)
                 return self.inspect(destination)
-        except (sqlite3.Error, OSError, EOFError) as error:
+        except (sqlite3.Error, OSError, EOFError, zlib.error) as error:
             raise CandidateError("词库导入失败，请检查文件格式与可用磁盘空间。") from error
         finally:
             self._summaries.pop(Path(source_path), None)

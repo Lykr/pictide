@@ -1,34 +1,30 @@
-import { GenerationForm } from './features/generation-form';
-import { PromptSettings } from './features/prompt-settings';
-import { CanvasPools } from './features/canvas-pools';
-import { ApiSettings } from './features/api-settings';
-import { RoamSettings } from './features/roam-settings';
-import { HistorySettings } from './features/history-settings';
 import { ImageToolbar } from "./components/image-toolbar";
 import { t, tr, snapshot as languageSnapshot, subscribe as subscribeLanguage } from './i18n/index.mjs';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { getUiState, publishUiState } from "./shared/ui-state.mjs";
 import { createPwaRoamChrome } from "./controllers/pwa-roam-chrome.mjs";
 import { uiTarget } from "./shared/ui-targets";
-import { EditorWorkspace } from "./editor";
-import { GeneratedResults } from "./components/generated-results";
 import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs';
 import { useApplication, useModel } from './shared/application-context';
-import { emitSignal } from './shared/signals.mjs';
-import { GeneralSettings } from "./components/general-settings";
-import { UserDataSettings } from './components/user-data-settings';
+import { emitSignal, onSignal, offSignal } from './shared/signals.mjs';
 import { ImageInfo } from "./components/image-info";
 import { RoamImmersiveLoading } from "./components/immersive-loading";
 import { RoamAnchors } from "./components/roam-anchors";
 import { RoamPlaybackButton, RoamOptions } from "./components/roam-playback";
 import { RoamScroll } from './components/roam-scroll';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Heart, Image, ListFilter, LoaderCircle, Maximize, Minimize, Settings, Compass, Sparkles, CircleSlash, ThumbsDown } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Heart, Image, Keyboard, ListFilter, LoaderCircle, Maximize, Minimize, Settings, Compass, Sparkles, CircleSlash, ThumbsDown } from "lucide-react";
 import { IconButton } from "./components/actions";
 import { Card } from "./components/ui/card";
 import { Button } from "./components/ui/button";
 import { Toggle } from "./components/ui/toggle";
 import "./styles/theme.css";
 import "./styles/feed.css";
+
+const GenerationForm = lazy(() => import('./features/generation-form').then(m => ({ default: m.GenerationForm })));
+const GeneratedResults = lazy(() => import('./components/generated-results').then(m => ({ default: m.GeneratedResults })));
+const EditorWorkspace = lazy(() => import('./editor').then(m => ({ default: m.EditorWorkspace })));
+const SettingsSections = lazy(() => import('./components/settings-sections').then(m => ({ default: m.SettingsSections })));
+const ShortcutsDialog = lazy(() => import('./components/shortcuts-dialog').then(m => ({ default: m.ShortcutsDialog })));
 
 const MemoView = memo(function MemoView<P extends object>({ Component, lang: _lang, ...props }: { Component: ComponentType<P>; lang: string } & P) {
   return <Component {...(props as P)} />;
@@ -51,6 +47,14 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
   const refs = useRef<Record<string, any>>({});
   const [likedPrivacyHost, setLikedPrivacyHost] = useState<HTMLSpanElement | null>(null);
   const [composeTab, setComposeTab] = useState<"create" | "results">("create");
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const visitedViews = useRef(new Set<string>());
+  visitedViews.current.add(state.view);
+  useEffect(() => {
+    const toggle = () => setShortcutsOpen(open => !open);
+    onSignal("toggle-shortcuts", toggle);
+    return () => offSignal("toggle-shortcuts", toggle);
+  }, []);
   const settingsNavigation = useRef<HTMLDivElement>(null);
   const settingsNavigationLabel = t('设置分类');
   const ref = useMemo(() => Object.fromEntries(['image', 'card', 'stage', 'toolbar', 'immersiveEntry', 'immersiveExit', 'options', 'privacy', 'immersivePrivacy', 'liked', 'likedPrivacy', 'feedback', 'nav'].map(key => [key, (node: HTMLElement | null) => {
@@ -197,11 +201,19 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 </header>
 {"\n  "}<div id="app-workspace" className={`workspace compose-hidden${state.view === "prompts" ? " editor-active" : ""}${state.view === "feed" ? " roam-active" : ""}${state.view === "feed" && artifact ? " roam-has-image" : ""}`}>
 {"\n    "}<nav ref={navRef} className="sidebar" aria-label={t("视图")}>
+<a className="sidebar-brand" href="/" aria-label={t("Pictide 图片漫游")}>
+<span className="brand-mark" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}icons/pictide.svg?v=wave-v1`} alt="" /></span>
+<strong>Pictide</strong>
+</a>
 <Button className={`nav${state.view === "feed" ? " active" : ""}`} data-view="feed" aria-current={state.view === "feed" ? "page" : undefined} onClick={() => app.setView("feed")} variant="ghost" type="button"><Compass aria-hidden="true" />{t("漫游")}</Button>
 <Button className={`nav${state.view === "generate" ? " active" : ""}`} data-view="generate" aria-current={state.view === "generate" ? "page" : undefined} onClick={() => app.setView("generate")} variant="ghost" type="button"><Sparkles aria-hidden="true" />{t("生成")}</Button>
 <Button className={`nav${state.view === "liked" ? " active" : ""}`} data-view="liked" aria-current={state.view === "liked" ? "page" : undefined} onClick={() => app.setView("liked")} ref={targets["nav.liked"]} variant="ghost" type="button"><Heart aria-hidden="true" />{t("喜欢")}</Button>
 <Button className={`nav${state.view === "prompts" ? " active" : ""}`} data-view="prompts" aria-current={state.view === "prompts" ? "page" : undefined} onClick={() => app.setView("prompts")} variant="ghost" type="button"><ListFilter aria-hidden="true" />{t("提示词")}</Button>
 <div className="sidebar-foot">
+<div className="sidebar-status-row">
+<span className={`status${state.availability === "available" ? " connected" : ""}`} data-availability={state.availability} role="status">{availabilityLabel}</span>
+<IconButton icon={Keyboard} className="sidebar-shortcuts-trigger" size="icon-xs" label={t("快捷键 · ?")} onClick={() => setShortcutsOpen(true)} />
+</div>
 <Button className={`nav${state.view === "settings" ? " active" : ""}`} data-view="settings" aria-current={state.view === "settings" ? "page" : undefined} onClick={() => app.setView("settings")} variant="ghost" type="button"><Settings aria-hidden="true" />{t("设置")}</Button>
 </div>
 </nav>
@@ -261,7 +273,7 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 </Card>}</RoamAnchors>
 
 {"\n      "}</section>
-{"\n      "}<section id="liked-view" hidden={state.view !== "liked"} ref={ref.liked}><MemoView Component={GeneratedResults} lang={lang} collection="liked" privacyHost={likedPrivacyHost} /></section>
+{"\n      "}<section id="liked-view" hidden={state.view !== "liked"} ref={ref.liked}>{visitedViews.current.has("liked") && <Suspense fallback={null}><MemoView Component={GeneratedResults} lang={lang} collection="liked" privacyHost={likedPrivacyHost} /></Suspense>}</section>
 
 {"\n    "}<section id="compose" className="compose" hidden={state.view !== "generate"} data-pwa-tab={composeTab}>
 <Tabs className="pwa-compose-tabs" value={composeTab} onValueChange={value => setComposeTab(value as "create" | "results")}>
@@ -270,25 +282,17 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
     <TabsTrigger value="results">{t("生成结果")}</TabsTrigger>
   </TabsList>
 </Tabs>
+{visitedViews.current.has("generate") && <Suspense fallback={null}>
 <MemoView Component={GenerationForm} lang={lang} />
 <MemoView Component={GeneratedResults} lang={lang} />
+</Suspense>}
 {"\n    "}</section>
 <section id="settings-view" className="settings-view" hidden={state.view !== "settings"}>
 <Tabs value={state.settingsSection} onValueChange={app.setSettingsSection}><TabsList ref={settingsNavigation} className="settings-navigation" aria-label={settingsNavigationLabel}>{[['general', '通用'], ['roam', '漫游'], ['backend', '生图 API'], ['llm', 'LLM API'], ['canvas', '画幅池'], ['user-data', '用户数据'], ['history', '历史']].map(([key, label]) => <TabsTrigger key={key} value={key} data-settings-section={key}>{t(label)}</TabsTrigger>)}</TabsList></Tabs>
-<div className="settings-content">
-<section id="settings-general" className="settings-category" hidden={state.settingsSection !== "general"}><MemoView Component={GeneralSettings} lang={lang} initialError={themeError} /></section>
-<section id="settings-backend" className="settings-category" hidden={state.settingsSection !== "backend"}><MemoView Component={ApiSettings} lang={lang} /></section>
-<section id="settings-canvas" className="settings-category" hidden={state.settingsSection !== "canvas"}><MemoView Component={CanvasPools} lang={lang} /></section>
-<section id="settings-llm" className="settings-category" hidden={state.settingsSection !== "llm"}><MemoView Component={PromptSettings} lang={lang} /></section>
-<section id="settings-roam" className="settings-category" hidden={state.settingsSection !== "roam"}><MemoView Component={RoamSettings} lang={lang} /></section>
-<section id="settings-user-data" className="settings-category" hidden={state.settingsSection !== "user-data"}><MemoView Component={UserDataSettings} lang={lang} /></section>
-<section id="settings-history" className="settings-category space-y-6" hidden={state.settingsSection !== "history"}>
-<MemoView Component={HistorySettings} lang={lang} />
-</section>
-
-</div>
+{visitedViews.current.has("settings") && <Suspense fallback={null}><SettingsSections section={state.settingsSection} lang={lang} themeError={themeError} /></Suspense>}
 </section>
 </main>
-<div hidden={state.view !== "prompts"} className="contents"><MemoView Component={EditorWorkspace} lang={lang} visible={state.view === "prompts"} /></div>
+<div hidden={state.view !== "prompts"} className="contents">{visitedViews.current.has("prompts") && <Suspense fallback={null}><MemoView Component={EditorWorkspace} lang={lang} visible={state.view === "prompts"} /></Suspense>}</div>
 </div>
+{shortcutsOpen && <Suspense fallback={null}><ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} /></Suspense>}
 </div>; }

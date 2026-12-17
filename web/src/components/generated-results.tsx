@@ -4,7 +4,7 @@ import { useErrorNotice } from "./notifications";
 import { publishUiState } from "../shared/ui-state.mjs";
 import { uiTarget } from "../shared/ui-targets";
 import { t, tr, messageKey, locale } from "../i18n/index.mjs";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, Eye, EyeOff, Heart, ImageIcon, ListChecks, LoaderCircle, RotateCw, Trash2 } from "lucide-react";
 import { Button } from "./ui/button";
@@ -33,6 +33,12 @@ export function GeneratedResults({ collection = "generate", privacyHost }: { col
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState<string[]>([]);
+  const [density, setDensity] = useState<"comfortable" | "compact">(() => {
+    try { return liked && localStorage.getItem("pictide.liked-density.v1") === "compact" ? "compact" : "comfortable"; }
+    catch { return "comfortable"; }
+  });
+  const lastSelected = useRef<string | null>(null);
+  const shiftPending = useRef(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
   const app = useApplication(), application = useModel(app.model);
@@ -41,7 +47,11 @@ export function GeneratedResults({ collection = "generate", privacyHost }: { col
   useEffect(() => { if (liked) publishUiState({ likedPrivacy: privacyBlur, likedLoading: state.loading, likedTotal: state.total }); }, [liked, privacyBlur, state.loading, state.total]);
   useEffect(() => { if (!state.visible) setSelectedId(null); }, [state.visible]);
   useEffect(() => { if (liked) setSelectedId(null); }, [liked, state.filterVersion]);
-  useEffect(() => { setSelecting(false); setSelection([]); }, [state.visible, state.filterVersion]);
+  useEffect(() => { setSelecting(false); setSelection([]); lastSelected.current = null; }, [state.visible, state.filterVersion]);
+  const updateDensity = (next: "comfortable" | "compact") => {
+    setDensity(next);
+    try { localStorage.setItem("pictide.liked-density.v1", next); } catch {}
+  };
   useEffect(() => {
     if (state.loading) return;
     const available = new Set(state.artifacts.map(item => item.id));
@@ -51,7 +61,20 @@ export function GeneratedResults({ collection = "generate", privacyHost }: { col
   useErrorNotice(t(messageKey(exportError)), { id: `${prefix}-export`, visible: state.visible });
   const selectionSet = useMemo(() => new Set(selection), [selection]);
   const busy = exporting || state.feedbackPending || state.mutationPending || liked && state.loading;
-  const select = (id: string) => setSelection(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
+  const select = (id: string, shift = false) => {
+    if (shift && lastSelected.current && lastSelected.current !== id) {
+      const ids = state.artifacts.map(item => item.id);
+      const from = ids.indexOf(lastSelected.current), to = ids.indexOf(id);
+      if (from >= 0 && to >= 0) {
+        const range = ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+        setSelection(previous => [...new Set([...previous, ...range])]);
+        lastSelected.current = id;
+        return;
+      }
+    }
+    lastSelected.current = id;
+    setSelection(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
+  };
   const exportSelection = async () => {
     setExporting(true); setExportError('');
     try {
@@ -76,7 +99,7 @@ export function GeneratedResults({ collection = "generate", privacyHost }: { col
       {state.sort === "score" && <IconButton icon={state.loading ? LoaderCircle : RotateCw} className={`generated-privacy-toggle rounded-3xl border-0 ${state.loading ? "[&_svg]:animate-spin" : ""}`} label={state.loading ? t("正在计算偏好评分") : t("刷新偏好评分")} tooltip={refreshTooltip} disabled={busy} onClick={() => emit("liked-refresh")} />}
       {privacyControl}
       <Toggle size="sm" className="generated-privacy-toggle" pressed={selecting} aria-label={exportLabel} data-tooltip={exportLabel}
-        disabled={busy || !state.artifacts.length} onPressedChange={value => { setSelecting(value); setSelection([]); setExportError(''); }}>
+        disabled={busy || !state.artifacts.length} onPressedChange={value => { setSelecting(value); setSelection([]); lastSelected.current = null; setExportError(''); }}>
         <ListChecks aria-hidden="true" />
       </Toggle>
       <RecentUnlikes visible={state.visible} busy={state.feedbackPending || state.mutationPending} privacyBlur={privacyBlur} onPrivacyChange={setPrivacyBlur} />
@@ -87,7 +110,7 @@ export function GeneratedResults({ collection = "generate", privacyHost }: { col
         <IconButton className={exporting ? '[&_svg]:animate-spin' : ''} icon={exporting ? LoaderCircle : Download} label={t('导出 ZIP')} disabled={busy || !selection.length || selection.length > 1000} onClick={() => void exportSelection()} />
         {selection.length > 1000 && <span className="text-sm text-muted-foreground">{t('单次最多导出 1000 张图片')}</span>}
     </div>}
-    {liked && <LikedTagFilter visible={state.visible} revision={state.revision} disabled={exporting || state.feedbackPending || state.mutationPending} sort={state.sort} />}
+    {liked && <LikedTagFilter visible={state.visible} revision={state.revision} disabled={exporting || state.feedbackPending || state.mutationPending} sort={state.sort} density={density} onDensityChange={updateDensity} />}
     {liked && state.loading && !state.artifacts.length && <div className="hint" role="status">{t("加载中…")}</div>}
     {!liked && <div className="generated-results-heading">
       <h2>{t("生成结果")}</h2>
@@ -98,9 +121,9 @@ export function GeneratedResults({ collection = "generate", privacyHost }: { col
       </div>
     </div>}
     {!state.artifacts.length && !state.loading && !state.error && <div className="empty small"><ImageIcon aria-hidden="true" /><p>{liked ? state.tags.length ? t("没有同时包含所选标签的喜欢图片。") : t("喜欢的图片会保存在这里。") : state.pending ? t("正在生成，完成后会显示在这里。") : state.configured ? t("生成图片后，在这里查看结果。") : t("先配置生图 API。")}</p>{!liked && !state.configured && <Button variant="outline" type="button" onClick={() => emit("generated-configure")}>{t("配置生图 API")}</Button>}</div>}
-    <div ref={liked ? targets.collection : undefined} className={`generated-grid${privacyBlur ? " generated-privacy-blurred" : ""}`} aria-busy={state.loading || state.mutationPending}>{state.artifacts.map(item => <Card key={item.id} className="generated-card gap-0 overflow-hidden py-0">
-      <Button type="button" variant="ghost" className="generated-image-button" aria-label={tr`查看${label} · ${seedLabel(item)}`} aria-pressed={selecting ? selectionSet.has(item.id) : undefined} disabled={exporting} onClick={() => selecting ? select(item.id) : setSelectedId(item.id)}><ArtifactImage item={item} label={label} /></Button>
-      {liked && selecting && <Checkbox className="generated-card-select absolute top-3 left-3 z-10" aria-label={t('选择图片 {id}', { id: item.id })} checked={selectionSet.has(item.id)} disabled={busy} onCheckedChange={() => select(item.id)} />}
+    <div ref={liked ? targets.collection : undefined} className={`generated-grid${privacyBlur ? " generated-privacy-blurred" : ""}`} data-density={liked ? density : undefined} aria-busy={state.loading || state.mutationPending}>{state.artifacts.map(item => <Card key={item.id} className="generated-card gap-0 overflow-hidden py-0">
+      <Button type="button" variant="ghost" className="generated-image-button" aria-label={tr`查看${label} · ${seedLabel(item)}`} aria-pressed={selecting ? selectionSet.has(item.id) : undefined} disabled={exporting} onClick={event => selecting ? select(item.id, event.shiftKey) : setSelectedId(item.id)}><ArtifactImage item={item} label={label} /></Button>
+      {liked && selecting && <Checkbox className="generated-card-select absolute top-3 left-3 z-10" aria-label={t('选择图片 {id}', { id: item.id })} checked={selectionSet.has(item.id)} disabled={busy} onClick={event => { shiftPending.current = event.shiftKey; }} onCheckedChange={() => { select(item.id, shiftPending.current); shiftPending.current = false; }} />}
       <IconButton icon={Heart} className="generated-card-like image-like" label={item.feedback === 1 ? t("已喜欢，点击撤回") : t("喜欢图片")} aria-pressed={item.feedback === 1} disabled={busy} onClick={() => like(item)} />
     </Card>)}</div>
     {state.hasMore && <div className="load-more-row"><Button variant="outline" type="button" disabled={state.loading || busy} onClick={() => emit(`${prefix}-more`)} data-tooltip={tr`已加载 ${state.artifacts.length} / ${state.total} 张图片`}>{state.loading ? t("加载中…") : liked && state.sort === "score" ? t("加载更多") : t("更早图片")}</Button></div>}

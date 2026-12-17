@@ -8,13 +8,13 @@ class UpdateLease:
         path = Path(data) / 'tmp/updates/operation.lock'
         path.parent.mkdir(parents=True, exist_ok=True)
         self.stream = path.open('a+b')
-        if self.stream.tell() == 0:
-            self.stream.write(b'\0')
-            self.stream.flush()
-        self.stream.seek(0)
         try:
             if os.name == 'nt':
                 import msvcrt
+                if not self.stream.seek(0, 2):
+                    self.stream.write(b'\0')
+                    self.stream.flush()
+                self.stream.seek(0)
                 msvcrt.locking(self.stream.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl

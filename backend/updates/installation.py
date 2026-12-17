@@ -6,6 +6,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 from .contracts import Installation, PROGRAM_FILES
@@ -36,6 +37,13 @@ def install_reason(installation, data):
     root = Path(installation.root).resolve()
     if not os.access(root, os.W_OK):
         return 'directory_read_only'
+    if os.name == 'nt':
+        try:
+            descriptor, probe = tempfile.mkstemp(prefix='.pictide-write-', dir=root)
+            os.close(descriptor)
+            os.unlink(probe)
+        except OSError:
+            return 'directory_read_only'
     for name in PROGRAM_FILES[installation.platform]:
         target = root / name
         if Path(data).resolve().is_relative_to(target.resolve()):
@@ -66,17 +74,23 @@ def extract_package(archive, destination, release, installation):
     if destination.exists():
         shutil.rmtree(filesystem_path(destination))
     destination.mkdir(parents=True)
+    destination = destination.resolve()
     name = 'Pictide.app' if installation.platform == 'darwin' else 'Pictide'
+    package_root = (destination / name).resolve()
     links = []
     with zipfile.ZipFile(archive) as bundle:
+        infos = bundle.infolist()
+        symlink_paths = {PurePosixPath(item.filename) for item in infos if stat.S_ISLNK(item.external_attr >> 16)}
         total = 0
-        for item in bundle.infolist():
+        for item in infos:
             path = PurePosixPath(item.filename)
             metadata_entry = (installation.platform == 'darwin' and path.parts and path.parts[0] == '__MACOSX'
                               and (len(path.parts) == 1 or path.parts[1] in (name, '._' + name)))
             if (not path.parts or path.parts[0] != name and not metadata_entry or path.is_absolute() or '..' in path.parts
                     or '\\' in item.filename or ':' in item.filename):
                 raise ValueError('Unexpected path in update archive')
+            if any(parent in symlink_paths for parent in path.parents):
+                raise ValueError('Unsafe symlink traversal in update archive')
             total += item.file_size
             if total > release.asset['unpacked_bytes']:
                 raise ValueError('Update archive exceeds its declared unpacked size')
@@ -88,7 +102,7 @@ def extract_package(archive, destination, release, installation):
             if stat.S_ISLNK(mode):
                 target = os.fsdecode(bundle.read(item))
                 output = destination / item.filename
-                if installation.platform == 'win32' or os.path.isabs(target) or not (output.parent / target).resolve().is_relative_to(destination / name):
+                if installation.platform == 'win32' or os.path.isabs(target) or not (output.parent / target).resolve().is_relative_to(package_root):
                     raise ValueError('Unsafe symlink in update archive')
                 links.append((output, target))
             elif installation.platform != 'darwin':
@@ -99,11 +113,12 @@ def extract_package(archive, destination, release, installation):
             subprocess.run(['/usr/bin/ditto', '-x', '-k', str(archive), str(destination)], check=True)
         else:
             for path, target in links:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.symlink_to(target)
     package = destination / name
     filesystem_package = filesystem_path(package)
     for path in filesystem_package.rglob('*'):
-        if path.is_symlink() and (not path.exists() or not path.resolve().is_relative_to(filesystem_package)):
+        if path.is_symlink() and (not path.exists() or not path.resolve().is_relative_to(package_root)):
             raise ValueError('Broken or external symlink in update package')
     metadata = package_metadata(package, installation.platform)
     if metadata != {'schema': 1, 'version': release.version, 'platform': installation.platform, 'arch': installation.arch}:

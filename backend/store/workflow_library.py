@@ -213,15 +213,43 @@ class WorkflowLibrary:
         with self._lock:
             self.directory.mkdir(parents=True, exist_ok=True)
             lock = self.directory / ".write.lock"
+            stream = open(lock, "a+b")
             try:
-                descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except FileExistsError as exc:
-                raise ConflictError("工作流库正在保存，请稍后重试。") from exc
-            try:
-                os.close(descriptor)
-                yield
+                if os.name == "nt":
+                    import msvcrt
+                    if not stream.seek(0, 2):
+                        stream.write(b"\0")
+                        stream.flush()
+                    stream.seek(0)
+                    try:
+                        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                    except OSError as exc:
+                        raise ConflictError("工作流库正在保存，请稍后重试。") from exc
+                else:
+                    import fcntl
+                    try:
+                        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except OSError as exc:
+                        raise ConflictError("工作流库正在保存，请稍后重试。") from exc
+                try:
+                    yield
+                finally:
+                    if os.name == "nt":
+                        stream.seek(0)
+                        msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                    else:
+                        try:
+                            lock.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        fcntl.flock(stream, fcntl.LOCK_UN)
             finally:
-                lock.unlink()
+                stream.close()
+                if os.name == "nt":
+                    try:
+                        lock.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
     def _write(self, record, replace=False):
         try:

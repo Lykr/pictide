@@ -270,7 +270,7 @@ def _extract(archive, extractor, staging, progress):
                 _emit(progress, 'extract', archive.name)
                 time.sleep(.2)
             if process.returncode:
-                raise RuntimeError(f'ComfyUI extraction failed: {log.read_text(encoding="utf-8")[-2000:]}')
+                raise RuntimeError(f'ComfyUI extraction failed: {log.read_text(encoding="utf-8", errors="replace")[-2000:]}')
         except BaseException:
             if process.poll() is None:
                 process.terminate()

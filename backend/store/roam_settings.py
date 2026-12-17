@@ -119,6 +119,8 @@ class RoamSettings:
                 db.execute("ALTER TABLE roam_anchor_settings ADD COLUMN pinned_canvas TEXT NOT NULL DEFAULT 'null'")
             if 'excluded_positive' not in columns:
                 db.execute("ALTER TABLE roam_anchor_settings ADD COLUMN excluded_positive TEXT NOT NULL DEFAULT '[]'")
+            if 'pinned_types' not in columns:
+                db.execute("ALTER TABLE roam_anchor_settings ADD COLUMN pinned_types TEXT NOT NULL DEFAULT '[]'")
 
     @contextmanager
     def connect(self):
@@ -131,7 +133,7 @@ class RoamSettings:
 
     @staticmethod
     def defaults():
-        return {"prefetch_count": 2, "max_history_images": 20, "backend_id": "", "preset_id": "", "epoch": "0" * 32, "playback_interval_seconds": 8, "liked_tags_only": False, "use_canvas_pool": True, "prompt_mode": "random", "candidate_count": 10, "pinned_positive": [], "excluded_positive": [], "preset_base_positive": [], "pinned_canvas": None, **RECOMMENDATION_DEFAULTS, **DISPLAY_DEFAULTS}
+        return {"prefetch_count": 2, "max_history_images": 20, "backend_id": "", "preset_id": "", "epoch": "0" * 32, "playback_interval_seconds": 8, "liked_tags_only": False, "use_canvas_pool": True, "prompt_mode": "random", "candidate_count": 10, "pinned_positive": [], "excluded_positive": [], "pinned_types": [], "preset_base_positive": [], "pinned_canvas": None, **RECOMMENDATION_DEFAULTS, **DISPLAY_DEFAULTS}
 
     @classmethod
     def _get(cls, db):
@@ -150,15 +152,17 @@ class RoamSettings:
         recommendation = db.execute("SELECT recommendation_strength,strong_candidate_multiplier "
                                     "FROM roam_recommendation_settings WHERE id=1").fetchone()
         document.update(dict(recommendation) if recommendation else RECOMMENDATION_DEFAULTS)
-        anchors = db.execute("SELECT pinned_positive,preset_base_positive,pinned_canvas,excluded_positive FROM roam_anchor_settings WHERE id=1").fetchone()
+        anchors = db.execute("SELECT pinned_positive,preset_base_positive,pinned_canvas,excluded_positive,pinned_types FROM roam_anchor_settings WHERE id=1").fetchone()
         document["pinned_positive"] = json.loads(anchors[0]) if anchors else []
         document["preset_base_positive"] = json.loads(anchors[1]) if anchors else []
         document['pinned_canvas'] = json.loads(anchors[2]) if anchors else None
         document['excluded_positive'] = json.loads(anchors[3]) if anchors else []
+        document['pinned_types'] = json.loads(anchors[4]) if anchors else []
         return document
 
     def get(self):
         with self.connect() as db:
+            db.execute("BEGIN")
             return self._get(db)
 
     @staticmethod
@@ -216,7 +220,7 @@ class RoamSettings:
             db.execute("INSERT INTO roam_view VALUES ('local',?,?) ON CONFLICT(actor_id) DO UPDATE SET "
                        "artifact_id=excluded.artifact_id,viewed_at=excluded.viewed_at", (identifier, timestamp))
             document['epoch'] = uuid.uuid4().hex
-            document.update(pinned_positive=list(pins.values()), excluded_positive=[], pinned_canvas=None)
+            document.update(pinned_positive=list(pins.values()), excluded_positive=[], pinned_types=[], pinned_canvas=None)
             Repository.discard_roam_prefetch(db)
             self._save_settings(db, document)
             self._save_anchors(db, document)
@@ -244,10 +248,10 @@ class RoamSettings:
             document["liked_tags_only"] = previous["liked_tags_only"] if liked_tags_only is None else liked_tags_only
             document["prompt_mode"] = previous["prompt_mode"] if prompt_mode is None else prompt_mode
             document['use_canvas_pool'] = previous['use_canvas_pool'] if use_canvas_pool is None else use_canvas_pool
-            document.update({key: previous[key] for key in ("pinned_positive", "excluded_positive", "preset_base_positive", "pinned_canvas")})
+            document.update({key: previous[key] for key in ("pinned_positive", "excluded_positive", "pinned_types", "preset_base_positive", "pinned_canvas")})
             document.update(anchors or {})
             generation_changed = any(document[key] != previous[key] for key in
-                ("liked_tags_only", "prompt_mode", "backend_id", "preset_id", "pinned_positive", "excluded_positive", "preset_base_positive", "use_canvas_pool", "pinned_canvas"))
+                ("liked_tags_only", "prompt_mode", "backend_id", "preset_id", "pinned_positive", "excluded_positive", "pinned_types", "preset_base_positive", "use_canvas_pool", "pinned_canvas"))
             same_settings = not generation_changed and all(document[key] == previous[key] for key in ("prefetch_count", "max_history_images"))
             same_interval = playback_interval is None or playback_interval == previous["playback_interval_seconds"]
             if (candidate_count is not None or recommendation or anchors is not None or display) and same_settings and same_interval:
@@ -292,12 +296,13 @@ class RoamSettings:
 
     @staticmethod
     def _save_anchors(db, document):
-        db.execute("INSERT INTO roam_anchor_settings (id,pinned_positive,preset_base_positive,pinned_canvas,excluded_positive) "
-                   "VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+        db.execute("INSERT INTO roam_anchor_settings (id,pinned_positive,preset_base_positive,pinned_canvas,excluded_positive,pinned_types) "
+                   "VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
                    "pinned_positive=excluded.pinned_positive,preset_base_positive=excluded.preset_base_positive,"
-                   "pinned_canvas=excluded.pinned_canvas,excluded_positive=excluded.excluded_positive",
+                   "pinned_canvas=excluded.pinned_canvas,excluded_positive=excluded.excluded_positive,"
+                   "pinned_types=excluded.pinned_types",
                    tuple(json.dumps(document.get(key), ensure_ascii=False)
-                         for key in ('pinned_positive', 'preset_base_positive', 'pinned_canvas', 'excluded_positive')))
+                         for key in ('pinned_positive', 'preset_base_positive', 'pinned_canvas', 'excluded_positive', 'pinned_types')))
 
     def save_options(self, liked_tags_only=None, playback_interval=None, prompt_mode=None, candidate_count=None, recommendation=None, anchors=None, use_canvas_pool=None, playback_style=None, scroll_speed=None):
         display = display_options(playback_style, scroll_speed)
@@ -322,6 +327,7 @@ class RoamSettings:
                        or (anchors is not None and (
                            anchors["pinned_positive"] != document["pinned_positive"]
                            or anchors.get("excluded_positive", document["excluded_positive"]) != document["excluded_positive"]
+                           or anchors.get("pinned_types", document["pinned_types"]) != document["pinned_types"]
                            or anchors.get('pinned_canvas', document['pinned_canvas']) != document['pinned_canvas']
                            or (has_anchor_snapshot and anchors["preset_base_positive"] != document["preset_base_positive"]))))
             if changed:

@@ -64,16 +64,19 @@ class FeatureEncoder:
         for candidate in candidates:
             validate_candidate(candidate)
         texts = sorted({normalize_text(term.text) for c in candidates for term in c.terms})
-        vectors = self.store.load_vectors(self.encoder.version, texts)
+        encoder_version = self.encoder.version
+        vectors = self.store.load_vectors(encoder_version, texts)
         missing = [text for text in texts if text not in vectors]
         if missing:
             encoded = list(self.encoder.encode(missing))
+            if self.encoder.version != encoder_version:
+                raise RuntimeError("MiniLM files changed during feature encoding")
             if len(encoded) != len(missing):
                 raise ValueError("Encoder returned wrong number of vectors")
             fresh = {text: tuple(float(v) for v in vector) for text, vector in zip(missing, encoded)}
             for vector in fresh.values():
                 self._validate_vector(vector)
-            self.store.save_vectors(self.encoder.version, fresh)
+            self.store.save_vectors(encoder_version, fresh)
             vectors.update(fresh)
         for text in texts:
             self._validate_vector(vectors[text])

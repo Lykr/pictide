@@ -573,7 +573,7 @@ async function applyRoamSettings(settings, savedFields = []) {
     generation.selectPreset(next.preset_id);
   }
   const switched = roamSettingsLoaded && roamGenerationChanged(roamSettings, next);
-  if (roamSettingsLoaded && (['pinned_positive', 'excluded_positive'].some(key => JSON.stringify(roamSettings[key] ?? []) !== JSON.stringify(next[key] ?? []))
+  if (roamSettingsLoaded && (['pinned_positive', 'excluded_positive', 'pinned_types'].some(key => JSON.stringify(roamSettings[key] ?? []) !== JSON.stringify(next[key] ?? []))
       || JSON.stringify(roamSettings.pinned_canvas ?? null) !== JSON.stringify(next.pinned_canvas ?? null))) {
     // Saving anchors still discards the old window, but editing must not launch
     // replacements through settings/SSE/page refresh events. Next navigation resumes it.
@@ -820,10 +820,22 @@ listen(document, 'keydown', (event) => {
   const action = keyboardAction(event, { editing: !!event.target.closest('input,textarea,select,[data-help],[role=combobox],[role=listbox],[role=option],[role=checkbox],[role=radio],[role=tab],[role=dialog],[data-slot=select-content],[data-slot=popover-content],[contenteditable]:not([contenteditable="false"])'), dialogOpen: !!document.querySelector('dialog[open],[role=dialog][data-state=open],[role=alertdialog]'), view: state.view, immersive: immersive.active, feedbackPending: state.feedbackPending });
   if (!action) return;
   event.preventDefault();
-  if (action === 'increase') stepFeedback(1);
+  if (action === 'shortcuts') emitSignal('toggle-shortcuts');
+  else if (action === 'increase') stepFeedback(1);
   else if (action === 'decrease') stepFeedback(-1);
   else if (action === 'privacy') {
     setPrivacy(state.view, !state.privacy[state.view]);
+  } else if (action === 'playback') {
+    if (state.currentImage) commands['roam-playback-toggle']();
+  } else if (action === 'anchors') {
+    if (state.currentImage) emitSignal('toggle-roam-anchors');
+  } else if (action === 'info') {
+    if (state.currentImage) emitSignal('toggle-image-info');
+  } else if (action === 'immersive') {
+    if (state.currentImage && refs.immersiveEntry && getComputedStyle(refs.immersiveEntry).display !== 'none') {
+      if (immersive.active) immersive.leave();
+      else { emitSignal('roam-options-close'); refs.immersiveEntry.click(); }
+    }
   }
   else moveImage(action);
 });

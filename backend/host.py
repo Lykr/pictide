@@ -218,9 +218,18 @@ class ExportResponse(web.StreamResponse):
     async def prepare(self, request):
         try:
             writer = await super().prepare(request)
-            with self.download_path.open('rb') as stream:
-                while chunk := await asyncio.to_thread(stream.read, 1024 * 1024):
-                    await self.write(chunk)
+            if request.method != 'HEAD':
+                with self.download_path.open('rb') as stream:
+                    while True:
+                        reader = asyncio.create_task(asyncio.to_thread(stream.read, 1024 * 1024))
+                        try:
+                            chunk = await asyncio.shield(reader)
+                        except BaseException:
+                            await asyncio.gather(reader, return_exceptions=True)
+                            raise
+                        if not chunk:
+                            break
+                        await self.write(chunk)
             await self.write_eof()
             return writer
         finally:
@@ -443,6 +452,17 @@ async def candidate_library(request):
             path.unlink(missing_ok=True)
 
 
+async def candidate_tag_types(request):
+    identifier = request.match_info.get("id")
+    if request.method == "GET":
+        return web.json_response(await request.app[APPLICATION].candidate("tag_types", query=dict(request.query)))
+    if request.method == "DELETE":
+        return web.json_response(await request.app[APPLICATION].candidate("delete_tag_type", identifier=identifier))
+    data = await body(request, limit=256_000)
+    action = "resolve_tag_types" if request.path.endswith("/resolve") else "save_tag_type"
+    return web.json_response(await request.app[APPLICATION].candidate(action, data, identifier))
+
+
 async def candidate(request):
     data = await body(request, limit=1_100_000) if request.method in ("POST", "DELETE") else None
     identifier = request.match_info.get("id")
@@ -475,9 +495,14 @@ async def old_editor(request):
 
 
 async def events(request):
-    response = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store",
-                                          "X-Accel-Buffering": "no", "Content-Security-Policy": CSP})
+    response = web.StreamResponse(headers={
+        "Content-Type": "text/event-stream", "Cache-Control": "no-store",
+        "X-Accel-Buffering": "no", "Content-Security-Policy": CSP,
+        "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
+    })
     await response.prepare(request)
+    if request.method == "HEAD":
+        return response
     try:
         async for event in request.app[APPLICATION].events.stream():
             text = ": keep-alive\n\n" if event is None else "event: change\ndata: " + json.dumps(event) + "\n\n"
@@ -518,7 +543,7 @@ def stop_for_update():
 
 def update_status(request):
     result = request.app[APPLICATION].updates.status()
-    if not request.remote or not ipaddress.ip_address(request.remote).is_loopback:
+    if not local_generation_access(request):
         result.update(can_download=False, can_install=False, reason='local_access_required')
     return result
 
@@ -533,7 +558,7 @@ async def update_action(request):
     payload = await body(request)
     if payload and (operation != 'install' or set(payload) != {'initiator_pid'} or type(payload['initiator_pid']) is not int or payload['initiator_pid'] <= 0):
         raise ValidationError('Update actions do not accept download URLs or installation paths')
-    if operation in {'download', 'install'} and (not request.remote or not ipaddress.ip_address(request.remote).is_loopback):
+    if operation in {'download', 'install'} and not local_generation_access(request):
         raise web.HTTPForbidden(text='Install updates from this computer using its localhost address')
     if operation == 'check':
         await application.updates.check()
@@ -546,9 +571,20 @@ async def update_action(request):
             raise ValidationError('This instance cannot restart itself')
         pids = start['pids'] + ([payload['initiator_pid']] if payload else [])
         path, program = await application.prepare_update(start['arguments'], pids)
+        launcher = asyncio.create_task(asyncio.to_thread(launch_helper, path, program))
         try:
-            await asyncio.to_thread(launch_helper, path, program)
-        except Exception as error:
+            await asyncio.shield(launcher)
+        except asyncio.CancelledError:
+            try:
+                await launcher
+            except Exception as error:
+                application.update_installing = False
+                application.updates.publish(phase='ready', error=str(error))
+                raise
+            application.updates.publish(phase='installing')
+            asyncio.get_running_loop().call_later(.5, stop_for_update)
+            raise
+        except BaseException as error:
             application.update_installing = False
             application.updates.publish(phase='ready', error=str(error))
             raise
@@ -634,6 +670,11 @@ def create_app(data_dir=None, backend_factory=create_backend, *, allow_lan=False
         web.post("/api/candidate/library", candidate_library),
         web.put("/api/candidate/library", candidate_library),
         web.delete("/api/candidate/library", candidate_library),
+        web.get("/api/candidate/tag-types", candidate_tag_types),
+        web.post("/api/candidate/tag-types", candidate_tag_types),
+        web.post("/api/candidate/tag-types/resolve", candidate_tag_types),
+        web.put("/api/candidate/tag-types/{id}", candidate_tag_types),
+        web.delete("/api/candidate/tag-types/{id}", candidate_tag_types),
         web.get("/api/candidate/{action:tags|presets|dataset}", candidate),
         web.get("/api/candidate/presets/{id}", candidate),
         web.post("/api/candidate/{action:presets|generate|relations}", candidate),
@@ -790,12 +831,18 @@ def _main(argv=None):
             arguments += ['--data-dir', str(paths.root)]
         app[UPDATE_START] = dict(arguments=arguments, pids=pids)
         instance = save_instance(paths, url, arguments, app[APPLICATION].updates.installation)
-        async def log_ready(app):
+        browser_task = None
+        async def on_ready(app):
+            nonlocal browser_task, url, instance
+            bound_port = (app[NETWORK].port if NETWORK in app else None) or args.port
+            if bound_port and bound_port != args.port:
+                url = f'http://127.0.0.1:{bound_port}'
+                instance = save_instance(paths, url, arguments, app[APPLICATION].updates.installation)
             ready_instance(paths, instance)
             addresses = []
             if host == '0.0.0.0':
                 try:
-                    addresses = [f'http://{address}:{args.port}' for address in lan_addresses()]
+                    addresses = [f'http://{address}:{bound_port}' for address in lan_addresses()]
                 except OSError:
                     logger.warning('Could not discover LAN addresses', exc_info=True)
             logger.info('Pictide ready local=%s lan=%s startup_seconds=%.3f', url,
@@ -807,29 +854,22 @@ def _main(argv=None):
                  *[translate('lan_address', address=address) for address in addresses],
                  translate('data_directory', directory=paths.root),
                  translate('startup_log', path=paths.logs / 'pictide.log')])
-        app.on_startup.append(log_ready)
-        if worker_socket is not None:
-            async def notify_worker_ready(app):
+            if worker_socket is not None:
                 from .desktop.launcher import notify_launcher
                 notify_launcher('ready')
-            app.on_startup.append(notify_worker_ready)
-        if (desktop is not None or frozen) and not (args.no_browser or args.cli):
-            browser_task = None
-            async def launch_browser(app):
-                nonlocal browser_task
+            if (desktop is not None or frozen) and not (args.no_browser or args.cli):
                 browser_task = asyncio.create_task(open_browser_when_ready(url, desktop.ready if desktop else None))
-            async def stop_browser(app):
-                if browser_task is not None:
-                    browser_task.cancel()
-                    await asyncio.gather(browser_task, return_exceptions=True)
-            app.on_startup.append(launch_browser)
-            app.on_shutdown.append(stop_browser)
+        async def stop_browser(app):
+            if browser_task is not None:
+                browser_task.cancel()
+                await asyncio.gather(browser_task, return_exceptions=True)
+        app.on_shutdown.append(stop_browser)
         if desktop is not None:
-            run_server(app, sock=desktop.socket)
+            run_server(app, sock=desktop.socket, on_ready=on_ready)
         elif worker_socket is not None:
-            run_server(app, sock=worker_socket)
+            run_server(app, sock=worker_socket, on_ready=on_ready)
         else:
-            run_server(app, host=host, port=args.port)
+            run_server(app, host=host, port=args.port, on_ready=on_ready)
     except KeyboardInterrupt:
         logger.info('Pictide startup cancelled')
     except Exception as error:

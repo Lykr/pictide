@@ -29,6 +29,11 @@ DELETE permanently removes one validated library file. Deleting the selected lib
 | DELETE | `/api/candidate/presets/{id}` | `{}` | `{deleted:boolean,id}` |
 | POST | `/api/candidate/generate` | Candidate generation parameters | Complete combination and report |
 | POST | `/api/candidate/relations` | `{anchor,terms:[complete terms]}` | `{anchor:{text,known},relations:[{text,known,pmi,count}]}` |
+| GET | `/api/candidate/tag-types` | Optional `query` | `{tag_types:[{id,name,source,count,tags?}]}`; combines custom and built-in types |
+| POST | `/api/candidate/tag-types` | `{name,tags:[terms]}` | Created custom tag type `{id,name,source:"custom",count,tags}` |
+| PUT | `/api/candidate/tag-types/{id}` | `{name,tags:[terms]}` | Updated custom tag type |
+| DELETE | `/api/candidate/tag-types/{id}` | `{}` | `{deleted:boolean,id}`; prunes the type from Roam `pinned_types` |
+| POST | `/api/candidate/tag-types/resolve` | `{tags:[terms]}` | `{types:{tag:[{id,name,source}]}}`; maps tags to all matching built-in and custom types |
 
 The library is read-only, with no HTTP endpoints for adding, editing, or deleting library terms. Original names retain underscores, such as black_hair. Search treats spaces as equivalent and sorts by descending frequency, then by name for ties. Final candidate output uses comma-separated terms with spaces between words.
 
@@ -61,6 +66,7 @@ The number of fixed positive terms must not exceed max_tags. Newly added positiv
 | `max_steps` | Integer 1–1000000; 100 when omitted; expansion search limit for all modes |
 | `seed_control` / `step_control` | `fixed / increment / decrement / randomize`; default fixed |
 | `document` | Optional preset draft that overrides the saved preset contents |
+| `pinned_types` | Optional array of tag-type IDs (`builtin:<slot>` or `custom:<id>`); each pinned type forces one randomly sampled member tag (coherence-weighted first, falling back to frequency/uniform) |
 | `backend_id` | Optional saved image API for preview conversion. Omit to generate tags only; a natural-language backend adds `rendered`. This is App orchestration, not a Candidate algorithm parameter. |
 
 Post-generation controls advance the parameters for the next round during multi-round job generation. A single preview returns the current result without advancing automatically. random_each_run creates a new prompt seed on every generation; the image seed is configured separately in the job request.

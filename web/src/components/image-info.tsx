@@ -19,16 +19,29 @@ export function ImageInfo() {
   const immersive = useSyncExternalStore(subscribeUiState, () => (getUiState() as Record<string, unknown>).roamImmersive === true);
   useEffect(() => {
     const close = () => setOpen(false);
+    const toggle = () => setOpen(value => !value);
     onSignal("close-image-info", close);
+    onSignal("toggle-image-info", toggle);
     return () => {
         offSignal("close-image-info", close);
+        offSignal("toggle-image-info", toggle);
     };
   }, []);
   useEffect(() => { if (!image) setOpen(false); }, [image]);
   return <>
     <Popover open={open && !!image} onOpenChange={setOpen}>
     <PopoverTrigger asChild><IconButton ref={triggerRef} icon={Info} label={t("图片信息")} disabled={!image} /></PopoverTrigger>
-    <ImageToolbarPopover immersive={immersive} triggerRef={triggerRef} className="image-info-popover image-details-popover" align="start" aria-label={t("图片信息")}>
+    <ImageToolbarPopover immersive={immersive} triggerRef={triggerRef} className="image-info-popover image-details-popover" align="start" aria-label={t("图片信息")}
+      onOpenAutoFocus={event => {
+        event.preventDefault();
+        (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+      }}
+      onKeyDown={event => {
+        if (!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "i") {
+          event.preventDefault();
+          setOpen(false);
+        }
+      }}>
       {image && <ImagePromptDetails key={image.id} imageId={image.id} active={open && !!image} seed={image.seed} positive={image.positive} negative={image.negative}
         actions={<Button asChild variant="ghost" size="icon-sm"><a href={`/api/artifacts/${encodeURIComponent(image.id)}/prompts`} aria-label={t("下载提示词 JSON")} data-tooltip={t("下载提示词 JSON")} download><Download aria-hidden="true" /></a></Button>} />}
     </ImageToolbarPopover>

@@ -14,11 +14,14 @@ class EventHub:
         if self.closed:
             return
         self.revision += 1
-        event = {"revision": self.revision, "topic": topic}
         for queue in tuple(self.subscribers):
+            topics = []
             if queue.full():
-                queue.get_nowait()
-            queue.put_nowait(event)
+                previous = queue.get_nowait()
+                if isinstance(previous, dict):
+                    topics = [item for item in previous.get("topics", (previous.get("topic"),)) if item and item != topic]
+            topics.append(topic)
+            queue.put_nowait({"revision": self.revision, "topic": topic, "topics": topics[-16:]})
 
     def close(self):
         self.closed = True

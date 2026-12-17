@@ -27,5 +27,5 @@ def remove_instance(paths, record):
     try:
         if json.loads(path.read_text(encoding='utf8')).get('pid') == record['pid']:
             path.unlink()
-    except FileNotFoundError:
+    except (OSError, ValueError):
         pass

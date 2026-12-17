@@ -189,7 +189,13 @@ class RecommendationService:
             if not updates:
                 revision = self.store.policy_stamp(user_id, version).revision or 0
                 return LearningResult(revision, "unchanged")
-            active = [item for item in updates if item.value is not None]
+            merged = {item.artifact_id: item for item in self.store.load_evidence(user_id, version)}
+            for item in updates:
+                existing = merged.get(item.artifact_id)
+                if existing is None or item.revision >= existing.revision:
+                    merged[item.artifact_id] = item
+            all_updates = tuple(sorted(merged.values(), key=lambda item: item.revision))
+            active = [item for item in all_updates if item.value is not None]
             keys = tuple(sorted({key for item in active for key in
                                  (content_key(term.text, term.channel) for term in item.candidate.terms)}))
             import numpy as np
@@ -202,12 +208,13 @@ class RecommendationService:
                 for item, vector in zip(batch, vectors):
                     precision += np.outer(vector, vector)
                     reward += item.value * vector
-            revision = max(item.revision for item in updates)
+            revision = max(item.revision for item in all_updates)
             state = policy.encode(keys, precision, reward, revision, len(active))
             factor, center = policy.posterior(precision, reward)
-            self.store.replace_learning_state(user_id, version, updates, state)
+            self.store.replace_learning_state(user_id, version, all_updates, state)
             stamp = self.store.policy_stamp(user_id, version)
-            self._remember(user_id, version, stamp, keys, factor, center, len(active))
+            if stamp.revision == state.revision:
+                self._remember(user_id, version, stamp, keys, factor, center, len(active))
             return LearningResult(revision, "rebuilt")
 
     def score(self, request):
@@ -346,4 +353,7 @@ class RecommendationService:
                     self._remember(update.user_id, version, PolicyStamp(stamp.reset, state.revision),
                                    keys, factor, center, state.evidence_count)
                     return LearningResult(state.revision, "applied")
+                stale = getattr(self.store, "event_stale", None)
+                if stale is not None and stale(update):
+                    return LearningResult(revision, "unchanged")
             return LearningResult(revision, "pending")

@@ -30,15 +30,19 @@ def matches_blocked_keyword(name, keywords):
     return any(keyword in text for keyword in keywords)
 
 
+def clean_tag_text(value):
+    return value.replace("_", " ").strip().strip(",").strip()
+
+
 def validate_document(document):
     if not isinstance(document, dict):
         raise CandidateError("document 必须是对象")
     result = {**DEFAULT_DOCUMENT, **document}
     for key in ("base_positive", "base_negative"):
         values = result[key]
-        if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values):
+        if not isinstance(values, list) or any(not isinstance(v, str) or not clean_tag_text(v) for v in values):
             raise CandidateError(f"{key} 必须是完整且非空的标签文本列表")
-        result[key] = list(dict.fromkeys(v.strip().replace("_", " ") for v in values))
+        result[key] = list(dict.fromkeys(clean_tag_text(v) for v in values))
     keywords = result["blocked_keywords"]
     if not isinstance(keywords, list) or any(not isinstance(value, str) for value in keywords):
         raise CandidateError("blocked_keywords 必须是字符串列表")
@@ -103,27 +107,74 @@ class CandidateService:
         except KeyError:
             raise CandidateError(f"未找到预设：{preset_id}") from None
 
-    def normalize_roam_anchors(self, preset_id, pinned_positive, excluded_positive):
+    def list_tag_types(self, query=""):
+        if not isinstance(query, str):
+            raise CandidateError("query 必须是字符串")
+        return {"tag_types": self.store.list_tag_types(query)}
+
+    def resolve_tag_types(self, tags):
+        if not isinstance(tags, list) or any(not isinstance(text, str) for text in tags):
+            raise CandidateError("tags 必须是字符串列表")
+        return {"types": self.store.resolve_tag_types(tags)}
+
+    def save_tag_type(self, payload, type_id=None):
+        if not isinstance(payload, dict):
+            raise CandidateError("标签类型配置必须是对象")
+        raw_name = payload.get("name", "")
+        name = raw_name.strip() if isinstance(raw_name, str) else ""
+        if not name or len(name) > 80:
+            raise CandidateError("请填写 1–80 个字符的标签类型名称")
+        raw_tags = payload.get("tags")
+        if not isinstance(raw_tags, list) or not raw_tags or any(not isinstance(v, str) or not clean_tag_text(v) for v in raw_tags):
+            raise CandidateError("请至少添加一个非空标签")
+        tags = list(dict.fromkeys(clean_tag_text(v) for v in raw_tags))
+        if len(tags) > 500:
+            raise CandidateError("单个自定义标签类型最多包含 500 个标签")
+        try:
+            return self.store.save_custom_tag_type(type_id or payload.get("id"), name, tags)
+        except ValueError as error:
+            raise CandidateError(str(error)) from None
+
+    def delete_tag_type(self, type_id):
+        if not isinstance(type_id, str) or not type_id.strip():
+            raise CandidateError("标签类型 ID 无效")
+        return self.store.delete_custom_tag_type(type_id)
+
+    def normalize_roam_anchors(self, preset_id, pinned_positive, excluded_positive, pinned_types=(), *, strict_types=False):
         document = self.load_preset(preset_id)["document"] if preset_id else DEFAULT_DOCUMENT
         if not isinstance(pinned_positive, list) or any(
-                not isinstance(text, str) or not text.strip() for text in pinned_positive):
+                not isinstance(text, str) or not clean_tag_text(text) for text in pinned_positive):
             raise CandidateError("pinned_positive 必须是完整且非空的提示词列表")
+        if not isinstance(pinned_types, (list, tuple)) or any(
+                not isinstance(value, str) or not value.strip() for value in pinned_types):
+            raise CandidateError("pinned_types 必须是标签类型 ID 列表")
+        unique_types = list(dict.fromkeys(value.strip() for value in pinned_types))
+        if len(unique_types) > 10:
+            raise CandidateError("最多同时固定 10 个标签类型")
+        resolved_types = []
+        for type_id in unique_types:
+            if self.store.get_tag_type(type_id) is not None:
+                resolved_types.append(type_id)
+            elif strict_types:
+                raise CandidateError(f"未找到标签类型：{type_id}")
         base, _ = self._fixed(document["base_positive"], "positive", "")
-        pins, _ = self._fixed([text.strip().replace("_", " ") for text in pinned_positive], "positive", "")
+        pins, _ = self._fixed([clean_tag_text(text) for text in pinned_positive], "positive", "")
         base_ids = {term["id"] for term in base}
         excluded = dict.fromkeys(keyword_text(text) for text in excluded_positive)
         excluded.pop("", None)
         return dict(preset_base_positive=[term["text"] for term in base],
                     pinned_positive=[term["text"] for term in pins if term["id"] not in base_ids
                                      and keyword_text(term["text"]) not in excluded],
-                    excluded_positive=list(excluded))
+                    excluded_positive=list(excluded),
+                    pinned_types=resolved_types)
 
     def _with_library_floor(self, document):
         return {**document, "min_cooccurrence": max(document["min_cooccurrence"],
                                                    self.dataset_status()["min_cooccurrence"])}
 
     def save_preset(self, payload):
-        name = payload.get("name", "").strip()
+        raw_name = payload.get("name", "")
+        name = raw_name.strip() if isinstance(raw_name, str) else ""
         if not name:
             raise CandidateError("请填写预设名称 name")
         document = self._with_library_floor(validate_document(payload["document"]))
@@ -206,12 +257,59 @@ class CandidateService:
             existing.append(tag)
         return variable
 
-    def _extend(self, document, fixed_count, anchors, variable, rng, cap, work, allowed_ids=None, prepared=None):
+    def _pick_for_types(self, document, variable, rng, allowed_ids, prepared, avoid_ids=()):
+        if not prepared.pinned_types:
+            return list(variable), None
+        variable = list(variable)
+        state = prepared.expansion()
+        for tag in variable:
+            if not tag.get("custom"):
+                state.add(tag)
+        excluded_terms = {keyword_text(term["text"]) for term in prepared.negative}
+        excluded_terms.update(document.get("excluded_positive", ()))
+        blocked = document["blocked_keywords"]
+        chosen_ids = {tag["id"] for tag in prepared.anchors} | {tag["id"] for tag in variable if not tag.get("custom")}
+        chosen_keys = {keyword_text(term["text"]) for term in prepared.fixed} | {keyword_text(tag["name"]) for tag in variable}
+        tags_by_id = prepared.tags()
+        for _type_id, member_ids, extra_texts in prepared.pinned_types:
+            eligible = [tags_by_id[tag_id] for tag_id in member_ids
+                        if tag_id in tags_by_id and tag_id not in chosen_ids
+                        and (allowed_ids is None or tag_id in allowed_ids)
+                        and keyword_text(tags_by_id[tag_id]["name"]) not in excluded_terms
+                        and keyword_text(tags_by_id[tag_id]["name"]) not in chosen_keys
+                        and not matches_blocked_keyword(tags_by_id[tag_id]["name"], blocked)]
+            if avoid_ids:
+                fresh = [tag for tag in eligible if tag["id"] not in avoid_ids]
+                if fresh:
+                    eligible = fresh
+            if eligible:
+                weights = {tag["id"]: weight for tag, weight in state.choices()}
+                coherent = [(tag, weights[tag["id"]]) for tag in eligible if tag["id"] in weights]
+                if coherent:
+                    picked = rng.choices([item[0] for item in coherent], [item[1] for item in coherent], k=1)[0]
+                else:
+                    picked = rng.choices(eligible, [max(1, tag["post_count"]) for tag in eligible], k=1)[0]
+                variable.append(picked)
+                chosen_ids.add(picked["id"])
+                chosen_keys.add(keyword_text(picked["name"]))
+                state.add(picked)
+                continue
+            eligible_extra = [text for text in extra_texts
+                              if keyword_text(text) not in excluded_terms
+                              and keyword_text(text) not in chosen_keys
+                              and not matches_blocked_keyword(text, blocked)]
+            if eligible_extra:
+                text = rng.choice(eligible_extra)
+                variable.append(dict(id="text:" + hashlib.sha256(text.encode()).hexdigest(),
+                                     name=text, post_count=0, custom=True))
+                chosen_keys.add(keyword_text(text))
+        return variable, state
+
+    def _extend(self, document, fixed_count, anchors, variable, rng, cap, work, allowed_ids=None, prepared=None, state=None):
         variable = list(variable)
         excluded_terms = {keyword_text(term["text"]) for term in prepared.negative}
         excluded_terms.update(document.get("excluded_positive", ()))
         reason = "target_length"
-        state = None
         while fixed_count + len(variable) < cap:
             if work[0] <= 0:
                 return variable, "search_limit"
@@ -219,7 +317,8 @@ class CandidateService:
             if state is None:
                 state = prepared.expansion()
                 for tag in variable:
-                    state.add(tag)
+                    if not tag.get("custom"):
+                        state.add(tag)
             choices = state.choices()
             if excluded_terms or document["blocked_keywords"]:
                 choices = [(tag, weight) for tag, weight in choices
@@ -234,30 +333,37 @@ class CandidateService:
         return variable, reason
 
     def _initial(self, document, fixed_count, anchors, rng, limit, allowed_ids=None, prepared=None):
-        target = rng.randint(max(document["min_tags"], fixed_count), document["max_tags"])
-        return self._extend(document, fixed_count, anchors, [], rng, target, [limit], allowed_ids, prepared)
+        seeded, state = self._pick_for_types(document, [], rng, allowed_ids, prepared)
+        floor = max(document["min_tags"], fixed_count + len(seeded))
+        ceiling = max(document["max_tags"], floor)
+        target = rng.randint(floor, ceiling)
+        return self._extend(document, fixed_count, anchors, seeded, rng, target, [limit], allowed_ids, prepared, state=state)
 
     def _advance(self, document, fixed_count, anchors, previous, rng, limit, allowed_ids=None, prepared=None):
         budget = document["change_budget"]
-        if not budget:
+        if not budget and not prepared.pinned_types:
             return list(previous), "budget_zero", 0
+        type_member_ids = {tag_id for _, member_ids, _ in prepared.pinned_types for tag_id in member_ids}
+        avoid_ids = {tag["id"] for tag in previous if tag["id"] in type_member_ids} if type_member_ids else set()
+        pool_previous = [tag for tag in previous if tag["id"] not in avoid_ids]
         current = fixed_count + len(previous)
-        upper = min(document["max_tags"], current + budget)
+        upper = min(document["max_tags"], current + max(budget, len(prepared.pinned_types)))
         # A partial prior frame can be below min_tags; progress within its budget.
-        lower = min(upper, max(document["min_tags"], fixed_count, current - budget))
-        target = rng.randint(lower, upper)
-        wanted = target - fixed_count
-        minimum_removed = max(0, len(previous) - wanted)
-        maximum_removed = min(len(previous), (budget + len(previous) - wanted) // 2)
-        if target == current:
+        lower = min(upper, max(document["min_tags"], fixed_count + len(prepared.pinned_types), current - max(budget, 0)))
+        target = rng.randint(lower, max(lower, upper))
+        wanted = max(0, target - fixed_count - len(prepared.pinned_types))
+        minimum_removed = max(0, len(pool_previous) - wanted)
+        maximum_removed = min(len(pool_previous), max(minimum_removed, (budget + len(pool_previous) - wanted) // 2))
+        if target == current and not prepared.pinned_types:
             if not maximum_removed:
                 return list(previous), "target_length", 0
             minimum_removed = 1  # Same length can still replace a tag within the budget.
         previous_ids = {tag["id"] for tag in previous}
-        removed = rng.randint(minimum_removed, maximum_removed)
-        remove_ids = set(rng.sample([tag["id"] for tag in previous], removed))
-        retained = [tag for tag in previous if tag["id"] not in remove_ids]
-        tags, reason = self._extend(document, fixed_count, anchors, retained, rng, target, [limit], allowed_ids, prepared)
+        removed = rng.randint(minimum_removed, maximum_removed) if maximum_removed >= minimum_removed else 0
+        remove_ids = set(rng.sample([tag["id"] for tag in pool_previous], removed)) if removed else set()
+        retained = [tag for tag in pool_previous if tag["id"] not in remove_ids]
+        seeded, state = self._pick_for_types(document, retained, rng, allowed_ids, prepared, avoid_ids=avoid_ids)
+        tags, reason = self._extend(document, fixed_count, anchors, seeded, rng, max(target, fixed_count + len(seeded)), [limit], allowed_ids, prepared, state=state)
         changes = len(previous_ids ^ {tag["id"] for tag in tags})
         return tags, reason, changes
 
@@ -282,7 +388,7 @@ class CandidateService:
                 self._sequence_cache.popitem(last=False)
             return variable, reason, changes
 
-    def _prepare_generation(self, payload, allowed_positive_tag_ids=None, previous_candidate=None, *, excluded_positive=()):
+    def _prepare_generation(self, payload, allowed_positive_tag_ids=None, previous_candidate=None, *, excluded_positive=(), pinned_types=()):
         options = validate_options(payload)
         document = validate_document(options.get("document") if "document" in options else
                                      self.load_preset(options["preset_id"])["document"])
@@ -291,6 +397,18 @@ class CandidateService:
             document["base_positive"] = [text for text in document["base_positive"]
                                          if keyword_text(text) not in excluded]
             document["excluded_positive"] = sorted(excluded)
+        resolved_types = []
+        raw_types = pinned_types or payload.get("pinned_types") or ()
+        if raw_types:
+            if not isinstance(raw_types, (list, tuple)) or any(not isinstance(t, str) or not t.strip() for t in raw_types):
+                raise CandidateError("pinned_types 必须是标签类型 ID 列表")
+            unique_types = list(dict.fromkeys(t.strip() for t in raw_types))[:10]
+            for type_id in unique_types:
+                entry = self.store.get_tag_type(type_id)
+                if entry is not None:
+                    resolved_types.append((entry["id"], entry["tag_ids"], entry["extra_texts"]))
+            if resolved_types:
+                document["pinned_types"] = [item[0] for item in resolved_types]
         dataset = self.dataset_status()
         if dataset["status"] != "ready":
             raise CandidateError("共现数据尚未导入完成，请等待 dataset 状态为 ready 后再生成")
@@ -301,7 +419,7 @@ class CandidateService:
         previous = (self._reference_variable(document, previous_candidate, fixed, anchors, allowed_positive_tag_ids)
                     if previous_candidate is not None else None)
         return PreparedGeneration(self.store, document, source_id, fixed, anchors, negative,
-                                  allowed_positive_tag_ids, previous)
+                                  allowed_positive_tag_ids, previous, pinned_types=resolved_types)
 
     def generate(self, payload, *, allowed_positive_tag_ids=None, previous_candidate=None):
         prepared = self._prepare_generation(payload, allowed_positive_tag_ids, previous_candidate)
@@ -323,8 +441,14 @@ class CandidateService:
         else:
             variable, reason = self._initial(document, len(fixed), anchors, random.Random(seed), limit, allowed_ids, prepared)
             changes = 0
-        generated = [dict(id=str(tag["id"]), text=tag["name"].replace("_", " "), categories=["rating" if tag["name"] in ("general", "sensitive", "questionable", "explicit") else "general"],
-                          channel="positive", source_id=source_id) for tag in variable]
+        generated = [
+            dict(id=tag["id"], text=tag["name"], categories=[], channel="positive", source_id=source_id)
+            if tag.get("custom") else
+            dict(id=str(tag["id"]), text=tag["name"].replace("_", " "),
+                 categories=["rating" if tag["name"] in ("general", "sensitive", "questionable", "explicit") else "general"],
+                 channel="positive", source_id=source_id)
+            for tag in variable
+        ]
         terms = [*fixed, *generated, *negative]
         positive_text = ", ".join(term["text"] for term in [*fixed, *generated])
         negative_text = ", ".join(term["text"] for term in negative)

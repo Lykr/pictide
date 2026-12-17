@@ -44,8 +44,11 @@ class LocalComfyLifecycle:
         document = dict(empty_config(), enabled=True, backend_id=state.get('backend_id', ''),
                         install_dir=state.get('install_dir', ''))
         try:
-            args = ['--extra-model-paths-config', str(self.paths.runtime / 'comfyui-model-paths.yaml'),
-                    '--output-directory', str(self.paths.cache / 'comfyui-output')]
+            args = []
+            model_paths = self.paths.runtime / 'comfyui-model-paths.yaml'
+            if model_paths.is_file():
+                args += ['--extra-model-paths-config', str(model_paths)]
+            args += ['--output-directory', str(self.paths.cache / 'comfyui-output')]
             if state.get('profile_id') == 'cpu':
                 args.append('--cpu')
             document.update(layout(document['install_dir'], args=args))
@@ -167,6 +170,8 @@ class LocalComfyLifecycle:
             # Refuse to launch over an occupied or still-starting listener.
             family = socket.AF_INET6 if ':' in host else socket.AF_INET
             with socket.socket(family) as listener:
+                if os.name != 'nt':
+                    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 listener.bind((host, port))
             args = launch_arguments(document['args'], host, port)
             child = self.child = ComfyProcess(self.paths)

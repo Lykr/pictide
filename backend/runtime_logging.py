@@ -72,7 +72,7 @@ def capture_exceptions():
     previous = threading.excepthook
     def thread_failed(args):
         if args.exc_type is not SystemExit:
-            logging.getLogger('backend').error('Unhandled thread exception thread=%s', args.thread.name,
+            logging.getLogger('backend').error('Unhandled thread exception thread=%s', getattr(args.thread, 'name', 'unknown'),
                 exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
         previous(args)
     handler = _RuntimeErrors(logging.WARNING)
@@ -115,8 +115,13 @@ def finish_desktop_output():
 
 def trim_startup_logs(directory, *, keep=3):
     """Only the new raw startup captures belong to this retention policy."""
-    files = sorted(Path(directory).glob('desktop-output-*.log'), key=lambda path: path.stat().st_mtime_ns,
-                   reverse=True)
+    stamped = []
+    for path in Path(directory).glob('desktop-output-*.log'):
+        try:
+            stamped.append((path.stat().st_mtime_ns, path))
+        except OSError:
+            pass
+    files = [path for _, path in sorted(stamped, reverse=True)]
     for path in files[keep:]:
         try:
             path.unlink()

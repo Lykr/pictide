@@ -245,7 +245,7 @@ class Repository:
                 else:
                     pending = db.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','submitting','running')").fetchone()[0]
                     if pending + count > 10:
-                        raise ValidationError(f"队列最多容纳 10 个待处理任务，当前仅剩 {10-pending} 个名额。")
+                        raise ValidationError(f"队列最多容纳 10 个待处理任务，当前仅剩 {max(0, 10 - pending)} 个名额。")
                     identifiers = []
                     for index in range(count):
                         fields = dict(payload)
@@ -529,6 +529,7 @@ class Repository:
 
     def counts(self):
         with self.connection() as db:
+            db.execute("BEGIN")
             return self._counts(db)
 
     @staticmethod
@@ -543,6 +544,7 @@ class Repository:
         identifiers = tuple(dict.fromkeys(identifiers))
         scores = {}
         with self.connection() as db:
+            db.execute("BEGIN")
             for start in range(0, len(identifiers), 500):
                 batch = identifiers[start:start + 500]
                 placeholders = ",".join("?" for _ in batch)
@@ -587,7 +589,7 @@ class Repository:
             rows = db.execute("SELECT DISTINCT COALESCE(json_extract(j.prompt_snapshot,'$.positive'),j.positive) AS positive FROM feedback f "
                               "JOIN artifacts a ON a.id=f.artifact_id JOIN jobs j ON j.id=a.job_id "
                               "WHERE f.actor_id=? AND f.value=1 AND a.deleted_at IS NULL "
-                              "ORDER BY j.positive", (actor_id,)).fetchall()
+                              "ORDER BY positive", (actor_id,)).fetchall()
         return [row["positive"] for row in rows]
 
     def liked_tags(self):

@@ -22,6 +22,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./component
 import { HelpTip, IconButton } from "./components/actions";
 import { PreviewPrompts, type PreviewTerm } from "./components/preview-relations";
 import { PageControls, DEFAULT_PAGE_SIZE } from "./components/page-controls";
+import { TagTypesEditor } from "./components/tag-types-editor";
 import { confirmAction } from "./components/confirm-action";
 import { sortFixedTags } from "./controllers/fixed-tags-sort.mjs";
 import { counterAfter } from "./controllers/rule-controls.mjs";
@@ -106,7 +107,7 @@ function FixedTags({ label, values, onChange, disabled, visible, positive = fals
   return <section className="cooc-fixed">
     <div className="cooc-section-heading"><h2>{label}</h2><HelpTip text={t("每次生成均保留这些词，按列表顺序输出。")} /></div>
     <Command shouldFilter={false} className="h-auto overflow-visible bg-transparent p-0"><Popover open={open && !disabled} onOpenChange={setOpen}>
-      <PopoverAnchor asChild><div className="cooc-fixed-picker"><div className="min-w-0"><CommandInput disabled={disabled} value={query} placeholder={t("输入提示词，回车添加")} aria-label={tr`添加${label}`} data-tooltip={t("输入完整提示词并回车添加，也可选择词库匹配项。")} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onValueChange={(value: string) => { setQuery(value); setOpen(true); navigating.current = false; }} onKeyDown={event => {
+      <PopoverAnchor asChild><div className="cooc-fixed-picker"><div className="min-w-0"><CommandInput disabled={disabled} value={query} placeholder={t("输入提示词，回车添加")} aria-label={tr`添加${label}`} data-tooltip={t("输入完整提示词并回车添加，也可选择词库匹配项。")} data-tooltip-hover-only="" onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onValueChange={(value: string) => { setQuery(value); setOpen(true); navigating.current = false; }} onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); } return; }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") navigating.current = true;
         if (event.key === "Enter" && query.trim() && (!navigating.current || !options.length)) { event.preventDefault(); event.stopPropagation(); add(query); }
@@ -363,9 +364,9 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
   const pages = Math.max(1, Math.ceil(tags.total / tags.page_size));
   return <section id="prompts-view" className="editor-page workspace-content" aria-label={t("提示词")}>
     <header className="editor-toolbar"><h1>{t("提示词")}</h1><span className="spacer" /><Badge variant="secondary" data-tooltip={tr`数据来源：${String(dataset.source || t("尚未导入"))}`}>{dataset.status === "ready" ? t("词库就绪") : t("词库未就绪")}</Badge></header>
-    <Tabs value={tab} onValueChange={setTab}><nav className="editor-tabs" aria-label={t("提示词栏目")}><TabsList><TabsTrigger value="library">{t("词库")}</TabsTrigger><TabsTrigger value="settings">{t("编排")}</TabsTrigger><TabsTrigger value="preview">{t("预览")}</TabsTrigger></TabsList></nav></Tabs>
+    <Tabs value={tab} onValueChange={setTab}><nav className="editor-tabs" aria-label={t("提示词栏目")}><TabsList><TabsTrigger value="library">{t("词库")}</TabsTrigger><TabsTrigger value="types">{t("标签类型")}</TabsTrigger><TabsTrigger value="settings">{t("编排")}</TabsTrigger><TabsTrigger value="preview">{t("预览")}</TabsTrigger></TabsList></nav></Tabs>
     <main>
-      {tab === "library" ? <section className="cooc-library">
+      {tab === "types" ? <TagTypesEditor visible={visible && tab === "types"} /> : tab === "library" ? <section className="cooc-library">
         <div className="cooc-library-filters">
           <div className="cooc-library-toolbar">
             <div className="cooc-library-selection">
@@ -413,7 +414,8 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
             <IconButton className={operation === 'save' ? '[&_svg]:animate-spin' : ''} icon={operation === 'save' ? LoaderCircle : success ? Check : Save} label={t("保存")} tooltip={t("保存当前预设，包括固定词、输出顺序和共现扩展设置。")} disabled={busy || !dirty} aria-busy={operation === 'save'} onClick={save} />
           </div>
         </section>
-        {tab === "settings" ? <form className="cooc-settings" onSubmit={event => { event.preventDefault(); save(); }}>
+        <div className="cooc-workbench" data-tab={tab}>
+        <form className="cooc-settings" onSubmit={event => { event.preventDefault(); save(); }}>
           <section className="cooc-positive-settings" aria-label={t("正向生成")}>
             <FixedTags key={`positive:${libraryRevision}`} positive label={t("固定正向词")} values={preset.document.base_positive} disabled={busy} visible={visible} onChange={values => update("base_positive", values)} />
             <div className="cooc-section-heading"><h2>{t("共现扩展")}</h2><HelpTip text={t("根据标签共同出现的情况扩展正向提示词。统计相关不保证画面协调。")} /></div>
@@ -442,7 +444,8 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
             </CollapsibleContent>
           </Collapsible>
           <button type="submit" hidden />
-        </form> : <section className="cooc-preview">
+        </form>
+        <section className="cooc-preview">
           <Field id="cooc-preview-backend" label={t("生图 API")}><FormSelect id="cooc-preview-backend" aria-label={t("预览生图 API")} value={previewBackend} disabled={busy} onValueChange={value => { setPreviewBackend(value); setResult(null); }} options={[{ value: "", label: t("仅预览标签") }, ...appState.backends.map((item: any) => ({ value: item.id, label: item.name }))]} /></Field>
           <Collapsible className="cooc-preview-options">
             <div className="cooc-preview-toolbar">
@@ -482,7 +485,8 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
               <CollapsibleContent><pre className="cooc-report">{JSON.stringify({ selected_tags: result.selected_tags, sequence: result.sequence, ...result.report }, null, 2)}</pre></CollapsibleContent>
             </Collapsible>
           </section> : <p className="cooc-empty">{t("预览当前预设，不生成图片。")}</p>}
-        </section>}
+        </section>
+        </div>
       </>}
     </main>
   </section>;

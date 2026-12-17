@@ -144,7 +144,10 @@ def read_key(*, block=True):
         if key == '\x1b':
             sequence = ''
             while len(sequence) < 8 and select.select([descriptor], [], [], .03)[0]:
-                sequence += os.read(descriptor, 1).decode('ascii', errors='replace')
+                part = os.read(descriptor, 1)
+                if not part:
+                    break
+                sequence += part.decode('ascii', errors='replace')
                 if len(sequence) > 1 and (sequence[-1:].isalpha() or sequence.endswith('~')):
                     break
             if sequence:

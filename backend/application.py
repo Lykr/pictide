@@ -10,6 +10,7 @@ import re
 import secrets
 import uuid
 import unicodedata
+from urllib.parse import urlsplit
 
 from . import __version__
 from .recommendation.contracts import ScoreCandidate, ScoreRequest, ScoreTerm
@@ -20,6 +21,21 @@ from .generation import backend_capabilities, available_canvas_sizes
 from .store.contracts import Storage
 from .store.thumbnails import ThumbnailCache
 from .store.roam_settings import max_history_images, prefetch_count, selection, recommendation_options, pinned_canvas_value
+
+
+def _same_origin(first, second):
+    if not isinstance(first, str) or not isinstance(second, str):
+        return False
+    try:
+        a, b = urlsplit(first.strip()), urlsplit(second.strip())
+        pa, pb = a.port, b.port
+    except ValueError:
+        return False
+    sa, sb = a.scheme.lower(), b.scheme.lower()
+    if sa not in ("http", "https") or sa != sb or not a.hostname or not b.hostname:
+        return False
+    default = 443 if sa == "https" else 80
+    return a.hostname.lower() == b.hostname.lower() and (pa or default) == (pb or default)
 
 
 def public_backend(config):
@@ -126,8 +142,12 @@ class PictideApplication:
 
     def _request_learning(self):
         # Scoring runs in a thread. Marshal all wake-ups onto the application loop.
-        if self._loop is not None and not self._learning_stopping:
-            self._loop.call_soon_threadsafe(self._learning_wake.set)
+        loop = self._loop
+        if loop is not None and not self._learning_stopping:
+            try:
+                loop.call_soon_threadsafe(self._learning_wake.set)
+            except RuntimeError:
+                pass
 
     async def _learn_feedback(self):
         while True:
@@ -243,13 +263,15 @@ class PictideApplication:
                     rebuilt = await asyncio.to_thread(self.recommendation.rebuild_from_events, "local")
                     result["preferences_migrated"] = rebuilt.status == "rebuilt"
                     result["preference_rebuild_pending"] = rebuilt.status != "rebuilt"
-                    self._recommendation_error = None
+                    if rebuilt.status == "rebuilt":
+                        self._recommendation_error = None
                 except Exception:
                     logging.getLogger(__name__).exception("Imported preference evidence remains pending")
                     self._recommendation_error = "推荐学习暂不可用，反馈已保存，将在下次操作重试。"
                     result["preferences_migrated"] = False
                     result["preference_rebuild_pending"] = True
-        self._recommendation_error = None
+            else:
+                self._recommendation_error = None
         for topic in ("jobs", "artifacts", "feedback", "recommendation"):
             self.events.publish(topic)
         return result
@@ -281,7 +303,10 @@ class PictideApplication:
         from .prompting import validate_settings
         current = await asyncio.to_thread(self.prompting.store.settings)
         if payload is not None:
-            config = validate_settings({**current, **{k: payload[k] for k in ("base_url", "api_key", "model") if k in payload}})
+            merged = {**current, **{k: payload[k] for k in ("base_url", "api_key", "model") if k in payload}}
+            if "api_key" not in payload and "base_url" in payload and not _same_origin(current.get("base_url", ""), payload["base_url"]):
+                merged["api_key"] = ""
+            config = validate_settings(merged)
             async with self._roam_lock:
                 current = await asyncio.to_thread(self.prompting.store.save_settings, config)
                 await asyncio.to_thread(self.roam.invalidate)
@@ -357,7 +382,10 @@ class PictideApplication:
         if current.get('revision') and current.get('kind') != kind:
             raise ValidationError('Create a separate LLM API to change the connection type.')
         if kind == 'openai':
-            config = validate_settings({**current, **{k: payload[k] for k in ('base_url', 'api_key', 'model') if k in payload}})
+            merged = {**current, **{k: payload[k] for k in ('base_url', 'api_key', 'model') if k in payload}}
+            if 'api_key' not in payload and 'base_url' in payload and not _same_origin(current.get('base_url', ''), payload['base_url']):
+                merged['api_key'] = ''
+            config = validate_settings(merged)
         else:
             model = payload.get('model', '')
             if not isinstance(model, str) or len(model) > 200 or '\n' in model or '\r' in model:
@@ -393,8 +421,8 @@ class PictideApplication:
         elif operation == 'models':
             return {'models': await self.chatgpt.models(identifier)}
         elif operation == 'disconnect':
-            await self.llm_changed(identifier)
             confirmed = await self.chatgpt.disconnect(identifier)
+            await self.llm_changed(identifier)
             return {'revoked': confirmed}
         elif operation == 'welcome':
             await self.chatgpt.welcome(identifier)
@@ -405,7 +433,8 @@ class PictideApplication:
             raise ValidationError("后端 ID 只能包含字母、数字、下划线和横线。")
         draft = dict(payload)
         old = await asyncio.to_thread(self.storage.backend, identifier)
-        if "api_key" not in draft and old and draft.get("kind", "comfyui") == old.get("kind", "comfyui"):
+        if ("api_key" not in draft and old and draft.get("kind", "comfyui") == old.get("kind", "comfyui")
+                and ("base_url" not in draft or _same_origin(old.get("base_url", ""), draft["base_url"]))):
             draft["api_key"] = old.get("api_key", "")
         draft["id"] = identifier
         draft.pop("has_api_key", None)
@@ -461,9 +490,18 @@ class PictideApplication:
     async def delete_backend(self, identifier, payload):
         if not isinstance(identifier, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", identifier):
             raise ValidationError("后端 ID 只能包含字母、数字、下划线和横线。")
-        if not await asyncio.to_thread(self.storage.delete_backend, identifier):
-            raise NotFoundError("后端配置已不存在。")
+        async with self._roam_lock:
+            document = await asyncio.to_thread(self.roam.get)
+            backends = await asyncio.to_thread(self.storage.backends)
+            active_id = document["backend_id"] or (backends[0]["id"] if backends else "")
+            if not await asyncio.to_thread(self.storage.delete_backend, identifier):
+                raise NotFoundError("后端配置已不存在。")
+            roam_affected = active_id == identifier or document["backend_id"] == identifier
+            if roam_affected:
+                await asyncio.to_thread(self.roam.invalidate)
         self.events.publish("backends")
+        if roam_affected:
+            self.events.publish("roam_settings")
         return {"deleted": True, "id": identifier}
 
     async def models(self, identifier, payload):
@@ -498,7 +536,8 @@ class PictideApplication:
     async def _submit_job(self, payload):
         if self.update_installing:
             raise ConflictError('Pictide is updating; generation is temporarily paused.')
-        backend = await asyncio.to_thread(self.storage.backend, payload.get("backend_id", ""))
+        backend_id = payload.get("backend_id", "")
+        backend = await asyncio.to_thread(self.storage.backend, backend_id) if isinstance(backend_id, str) else None
         if "repetitions" in payload or "candidate" in payload or (backend and backend.get("prompt_type") == "natural_language"):
             result = await self._submit_generation_plan(payload)
         else:
@@ -807,9 +846,14 @@ class PictideApplication:
         # A deleted explicit preset remains invalid for generation, but must not prevent startup.
         if preset_id not in identifiers:
             preset_id = ""
-        fields = ("pinned_positive", "excluded_positive")
-        anchors = await asyncio.to_thread(self.candidates.normalize_roam_anchors, preset_id,
-                                          *(changes.get(key, document[key]) for key in fields))
+        fields = ("pinned_positive", "excluded_positive", "pinned_types")
+        anchors = await asyncio.to_thread(
+            self.candidates.normalize_roam_anchors, preset_id,
+            changes.get("pinned_positive", document["pinned_positive"]),
+            changes.get("excluded_positive", document["excluded_positive"]),
+            changes.get("pinned_types", document.get("pinned_types", [])),
+            strict_types="pinned_types" in changes,
+        )
         if document["prompt_mode"] == "stay" and any(key in changes and anchors[key] != document[key] for key in fields):
             raise ValidationError("停泊时暂不可编辑画面锚点。")
         return anchors | {'pinned_canvas': changes.get('pinned_canvas', document.get('pinned_canvas'))}
@@ -832,7 +876,7 @@ class PictideApplication:
             display_options(payload.get("playback_style"), payload.get("scroll_speed"))
         if payload is not None and 'use_canvas_pool' in payload and type(payload['use_canvas_pool']) is not bool:
             raise ValidationError('use_canvas_pool must be a boolean.')
-        for key in ("pinned_positive", "excluded_positive"):
+        for key in ("pinned_positive", "excluded_positive", "pinned_types"):
             if payload is not None and key in payload and (not isinstance(payload[key], list) or any(
                     not isinstance(text, str) or not text.strip() for text in payload[key])):
                 raise ValidationError(f"{key} 必须是完整且非空的提示词列表。")
@@ -859,7 +903,7 @@ class PictideApplication:
                     validate_generation_options(backend, canvas)
             if payload is None:
                 document = await self._refresh_roam_anchors()
-            elif payload and set(payload) <= {"playback_interval_seconds", "playback_style", "scroll_speed", "liked_tags_only", "prompt_mode", "candidate_count", "recommendation_strength", "strong_candidate_multiplier", "pinned_positive", "excluded_positive", "use_canvas_pool", "pinned_canvas"}:
+            elif payload and set(payload) <= {"playback_interval_seconds", "playback_style", "scroll_speed", "liked_tags_only", "prompt_mode", "candidate_count", "recommendation_strength", "strong_candidate_multiplier", "pinned_positive", "excluded_positive", "pinned_types", "use_canvas_pool", "pinned_canvas"}:
                 previous = await asyncio.to_thread(self.roam.get)
                 anchors = await self._normalized_roam_anchors(previous, payload)
                 document = await asyncio.to_thread(self.roam.save_options, payload.get("liked_tags_only"),
@@ -900,7 +944,7 @@ class PictideApplication:
                     await self.clean_history(force=True, roam_only=True)
                 self.events.publish("roam_settings")
             state = await asyncio.to_thread(self.storage.ensure_roam, document["epoch"], None, 0)
-            return {key: document[key] for key in ("prefetch_count", "max_history_images", "backend_id", "preset_id", "playback_interval_seconds", "playback_style", "scroll_speed", "liked_tags_only", "prompt_mode", "candidate_count", "recommendation_strength", "strong_candidate_multiplier", "pinned_positive", "excluded_positive", "preset_base_positive", "use_canvas_pool", "pinned_canvas")} | {
+            return {key: document[key] for key in ("prefetch_count", "max_history_images", "backend_id", "preset_id", "playback_interval_seconds", "playback_style", "scroll_speed", "liked_tags_only", "prompt_mode", "candidate_count", "recommendation_strength", "strong_candidate_multiplier", "pinned_positive", "excluded_positive", "pinned_types", "preset_base_positive", "use_canvas_pool", "pinned_canvas")} | {
                 "artifact_revision": await asyncio.to_thread(self.storage.artifact_revision),
                 "paused": state["paused"], "preference_learning": await self._learning_available(),
                 **({"error": state["error"]} if state.get("error") else {})}
@@ -926,7 +970,8 @@ class PictideApplication:
         count = context.get("candidate_count", 10) * (context.get("strong_candidate_multiplier", 2) if strong else 1)
         constraints = {"count": count, "prompt_mode": mode, "previous_candidate": previous,
                        "pinned_positive": context.get("pinned_positive", []),
-                       "excluded_positive": context.get("excluded_positive", [])}
+                       "excluded_positive": context.get("excluded_positive", []),
+                       "pinned_types": context.get("pinned_types", [])}
         if context.get("liked_tags_only") and not (mode == "stay" and previous):
             prompts = self.storage.liked_positive_prompts()
             allowed = self.candidates.resolve_tag_pool(prompts)
@@ -1001,6 +1046,7 @@ class PictideApplication:
                            "liked_tags_only": document["liked_tags_only"], "prompt_mode": document["prompt_mode"],
                            "candidate_count": document["candidate_count"],
                            "pinned_positive": document["pinned_positive"], "excluded_positive": document["excluded_positive"],
+                           "pinned_types": document.get("pinned_types", []),
                            "recommendation_strength": document["recommendation_strength"],
                            "strong_candidate_multiplier": document["strong_candidate_multiplier"]}
                 chosen, snapshot = await asyncio.to_thread(self._roam_candidate, context)
@@ -1010,6 +1056,8 @@ class PictideApplication:
                 if self._recommendation_error:
                     base["recommendation_error"] = self._recommendation_error
                 backend = await asyncio.to_thread(self.storage.backend, backend_id)
+                if backend is None:
+                    raise ValidationError("生图后端不存在，请先保存后端配置。")
                 if backend.get("prompt_type") == "natural_language":
                     previous = await asyncio.to_thread(self.storage.roam_prompt_reference, document["epoch"], anchor)
                     self._roam_preparation = asyncio.create_task(
@@ -1017,7 +1065,6 @@ class PictideApplication:
                     return base | state | {"preparing_prompt": True}
                 fields = generation_fields({"backend_id": backend_id, "request_id": "roam-" + uuid.uuid4().hex,
                                             "positive": chosen.positive, "negative": chosen.negative, "seed": -1})
-                backend = await asyncio.to_thread(self.storage.backend, backend_id)
                 validate_generation_options(backend, fields)
                 fields.update(await self._roam_dimensions(backend, document))
                 state = await asyncio.to_thread(self.storage.ensure_roam, document["epoch"], anchor, target, fields, snapshot)
@@ -1132,6 +1179,17 @@ class PictideApplication:
             return await asyncio.to_thread(self.candidates.list_presets)
         if action == "preset":
             return await asyncio.to_thread(self.candidates.load_preset, identifier)
+        if action == "tag_types":
+            return await asyncio.to_thread(self.candidates.list_tag_types, query.get("query", ""))
+        if action == "resolve_tag_types":
+            return await asyncio.to_thread(self.candidates.resolve_tag_types, data.get("tags", []))
+        if action in ("save_tag_type", "delete_tag_type"):
+            async with self._roam_lock:
+                result = (await asyncio.to_thread(self.candidates.save_tag_type, data, identifier) if action == "save_tag_type"
+                          else await asyncio.to_thread(self.candidates.delete_tag_type, identifier))
+                await self._refresh_roam_anchors()
+            self.events.publish("candidate")
+            return result
         if action in ("save_preset", "delete_preset"):
             async with self._roam_lock:
                 result = (await asyncio.to_thread(self.candidates.save_preset, data) if action == "save_preset"
@@ -1140,6 +1198,8 @@ class PictideApplication:
         elif action == "generate":
             result = await asyncio.to_thread(self.candidates.generate, {k: v for k, v in data.items() if k not in ("backend_id", "request_id")})
             if data.get("backend_id"):
+                if not isinstance(data["backend_id"], str):
+                    raise ValidationError("Image API identifier must be a string.")
                 backend = await asyncio.to_thread(self.storage.backend, data["backend_id"])
                 if backend is None:
                     raise ValidationError("Image API no longer exists.")

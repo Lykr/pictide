@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from . import download, importer
+from . import download, importer, taxonomy
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LOCK = Path(__file__).with_name('resources.json')
@@ -50,8 +50,12 @@ def cached_library(library, report_path, identity):
 def vocabulary_inputs(profile, lock_path=DEFAULT_LOCK):
     lock = json.loads(Path(lock_path).read_text(encoding='utf-8'))
     options = importer.processing_options(json.loads(Path(profile).read_text(encoding='utf-8-sig')))
-    return dict(dataset=lock['dataset'], options=options,
-                processor_sha256=download.sha256(Path(importer.__file__)))
+    result = dict(dataset=lock['dataset'], options=options,
+                  processor_sha256=download.sha256(Path(importer.__file__)))
+    if 'taxonomy' in lock:
+        result['taxonomy'] = lock['taxonomy']
+        result['taxonomy_processor_sha256'] = download.sha256(Path(taxonomy.__file__))
+    return result
 
 
 def prepare_vocabulary(dataset_dir, cache_dir, profile, *, lock_path=DEFAULT_LOCK, progress=print):
@@ -79,10 +83,19 @@ def prepare_vocabulary(dataset_dir, cache_dir, profile, *, lock_path=DEFAULT_LOC
         partial = directory / 'vocabulary.build.sqlite3'
         # Only the incomplete output is replaced; the resumable statistics stay.
         partial.unlink(missing_ok=True)
-        inputs = [download.resource_path(dataset_dir / 'raw', item['path']) for item in dataset['files']]
-        summary = importer.import_parquet(inputs, partial, state_path=directory / 'state.sqlite3',
+        raw_inputs = [download.resource_path(dataset_dir / 'raw', item['path']) for item in dataset['files']]
+        summary = importer.import_parquet(raw_inputs, partial, state_path=directory / 'state.sqlite3',
                                          source=dataset['source'], revision=dataset['revision'],
                                          **options, progress=progress)
+        tax_lock = inputs.get('taxonomy')
+        if tax_lock:
+            tax_dir = dataset_dir / 'taxonomy'
+            download.download(tax_dir, source=tax_lock['source'], revision=tax_lock['revision'],
+                              files=tax_lock['files'], progress=progress)
+            tax_path = download.resource_path(tax_dir / 'raw', tax_lock['files'][0]['path'])
+            summary['taxonomy'] = taxonomy.apply_taxonomy(partial, tax_path)
+            progress(f'Applied tag taxonomy: {summary["taxonomy"]["type_count"]} types, '
+                     f'{summary["taxonomy"]["member_count"]} memberships')
         os.replace(partial, library)
         report = dict(identity=identity, fingerprint=key, statistics=summary,
                       file=dict(path=library.name, bytes=library.stat().st_size,

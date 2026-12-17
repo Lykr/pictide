@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGalleryCursors, createNextImageWait, roamArtifactPath, roamBoundaryAction, resolveGalleryCursor } from '../../src/controllers/roam-navigation.mjs';
 import { applyArtifactPage, observeArtifactRevision } from '../../src/controllers/history-controls.mjs';
+import { keyboardAction } from '../../src/controllers/feed-controls.mjs';
 
 test('restoration precedes selection and likes never overwrite the persisted roam cursor', () => {
   const gallery = createGalleryCursors();
@@ -80,4 +81,22 @@ test('roam windows replace rather than splice disjoint history, and cleanup reta
   assert.deepEqual(resolveGalleryCursor(store.artifacts, store.activeId, store.pages.feed.loaded), { loading: false, id: 'middle' });
   assert.deepEqual(resolveGalleryCursor([], 'favorite', false), { loading: true, id: 'favorite' });
   assert.deepEqual(resolveGalleryCursor([], 'deleted', true), { loading: false, id: null });
+});
+
+test('desktop keyboard shortcuts handle roam actions, help dialog, and input/dialog/modifier guards', () => {
+  const roam = { view: 'feed', editing: false, dialogOpen: false, feedbackPending: false };
+  assert.equal(keyboardAction({ key: 'p' }, roam), 'playback');
+  assert.equal(keyboardAction({ key: 'P' }, roam), 'playback');
+  assert.equal(keyboardAction({ key: 'a' }, roam), 'anchors');
+  assert.equal(keyboardAction({ key: 'i' }, roam), 'info');
+  assert.equal(keyboardAction({ key: 'f' }, roam), 'immersive');
+  assert.equal(keyboardAction({ key: '?', shiftKey: true }, roam), 'shortcuts');
+  assert.equal(keyboardAction({ key: '?', shiftKey: true }, { ...roam, view: 'settings' }), 'shortcuts');
+  assert.equal(keyboardAction({ key: 'p' }, { ...roam, view: 'liked' }), null);
+  assert.equal(keyboardAction({ key: ' ' }, { ...roam, view: 'liked' }), 'privacy');
+  assert.equal(keyboardAction({ key: 'a', shiftKey: true }, roam), null);
+  assert.equal(keyboardAction({ key: 'f', ctrlKey: true }, roam), null);
+  assert.equal(keyboardAction({ key: '?' }, { ...roam, editing: true }), null);
+  assert.equal(keyboardAction({ key: 'a' }, { ...roam, dialogOpen: true }), null);
+  assert.equal(keyboardAction({ key: 'i' }, { ...roam, feedbackPending: true }), null);
 });

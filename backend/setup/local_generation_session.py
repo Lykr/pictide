@@ -36,11 +36,11 @@ def write_state(paths, state):
 def setup_lock(paths):
     import msvcrt
     with (paths.tmp / 'local-setup.lock').open('a+b') as stream:
-        if not stream.tell():
-            stream.write(b'\0')
-            stream.flush()
-        stream.seek(0)
         try:
+            if not stream.seek(0, 2):
+                stream.write(b'\0')
+                stream.flush()
+            stream.seek(0)
             msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             yield False

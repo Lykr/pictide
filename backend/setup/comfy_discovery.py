@@ -1,4 +1,5 @@
 """Read-only discovery of local ComfyUI Python installations and launch options."""
+import http.client
 import ipaddress
 import json
 import os
@@ -31,9 +32,12 @@ def endpoint(config):
             or parsed.username or parsed.password or parsed.query or parsed.fragment):
         raise ValidationError('随应用启停需要不带路径的本机 HTTP ComfyUI 地址。')
     try:
-        port = parsed.port or 80
+        raw_port = parsed.port
     except ValueError:
         raise ValidationError('ComfyUI 端口无效。') from None
+    if raw_port == 0:
+        raise ValidationError('ComfyUI 端口无效。')
+    port = 80 if raw_port is None else raw_port
     host = '127.0.0.1' if parsed.hostname == 'localhost' else parsed.hostname
     return urlunsplit(('http', parsed.netloc, '', '', '')), host, port
 
@@ -60,7 +64,7 @@ def probe(url, *, headers=None):
         raise ValueError('Cannot check the configured ComfyUI address') from None
     except (TimeoutError, ConnectionError):
         return None
-    except (json.JSONDecodeError, UnicodeError):
+    except (json.JSONDecodeError, UnicodeError, http.client.HTTPException):
         raise ValueError('The configured port does not return ComfyUI system information') from None
 
 
@@ -198,9 +202,15 @@ def discover(paths, config, install_dir=''):
     sources.extend((root, options, 'desktop') for root, options in desktop_installations())
     if install_dir:
         selected = Path(install_dir).expanduser().resolve()
-        sources = [(root, options, source) for root, options, source in sources
-                   if selected == Path(root).resolve() or selected in Path(root).resolve().parents
-                   or Path(root).resolve() in selected.parents]
+        filtered = []
+        for root, options, source in sources:
+            try:
+                resolved = Path(root).expanduser().resolve()
+            except OSError:
+                continue
+            if selected == resolved or selected in resolved.parents or resolved in selected.parents:
+                filtered.append((root, options, source))
+        sources = filtered
         sources.append((install_dir, [], 'path'))
     else:
         if argv and Path(argv[0]).is_absolute():
@@ -212,7 +222,7 @@ def discover(paths, config, install_dir=''):
             item = layout(root, args=options)
             if argv:
                 observed = Path(argv[0])
-                for base in (Path(root), Path(item['entry']).parent):
+                for base in (Path(item['install_dir']), Path(item['entry']).parent):
                     if (observed if observed.is_absolute() else base / observed).resolve() == Path(item['entry']):
                         item.update(cwd=str(base), args=argv[1:])
                         break

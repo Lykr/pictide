@@ -56,6 +56,8 @@ def _encode(candidate):
 
 def _decode(value):
     value = json.loads(value)
+    if not isinstance(value, dict):
+        raise ValueError("Invalid historical candidate")
     terms = value.get("terms")
     if not isinstance(terms, list) or not terms:
         raise ValueError("Missing historical prompt terms")
@@ -95,7 +97,7 @@ def record_feedback(db, artifact_id, user_id, value):
             if actual.get("positive") != row["positive"] or actual.get("negative") != row["negative"]:
                 candidate = None
         except (ValueError, TypeError, KeyError, AttributeError):
-            pass
+            candidate = None
     if candidate is None and previous:
         candidate = _decode(previous["candidate"])
     if candidate is not None:
@@ -280,6 +282,19 @@ class SQLiteRecommendationStore:
                               "AND e.artifact_id=f.artifact_id)", (user_id,)).fetchall()
             for row in rows:
                 record_feedback(db, row["artifact_id"], user_id, row["value"])
+
+    def event_stale(self, update):
+        with self.repository.connection() as db:
+            reset = db.execute("SELECT event_floor FROM recommendation_resets WHERE user_id=?",
+                               (update.user_id,)).fetchone()
+            boundary = db.execute("SELECT event_floor FROM recommendation_learning_boundaries WHERE user_id=?",
+                                  (update.user_id,)).fetchone()
+            if max(reset["event_floor"] if reset else 0,
+                   boundary["event_floor"] if boundary else 0) >= update.revision:
+                return True
+            latest = db.execute("SELECT revision FROM recommendation_events WHERE user_id=? AND artifact_id=? "
+                                "ORDER BY revision DESC LIMIT 1", (update.user_id, update.artifact_id)).fetchone()
+            return bool(latest and latest["revision"] != update.revision)
 
     def commit_feedback(self, update, state, expected_revision):
         if state.revision != expected_revision + 1:

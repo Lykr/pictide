@@ -21,8 +21,20 @@ from .processes import running_pids
 from .files import filesystem_path
 
 
+def _write_json_atomic(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f'.{path.name}.{secrets.token_hex(6)}.part')
+    try:
+        temporary.write_text(json.dumps(data), encoding='utf8')
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
 def alive(pid):
-    if not isinstance(pid, int) or pid <= 0:
+    if type(pid) is not int or pid <= 0:
         return False
     if sys.platform == 'win32':
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -41,22 +53,24 @@ def alive(pid):
     try:
         os.kill(pid, 0)
         return True
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         return False
 
 
-def local_json(url, *, method='GET', payload=None):
+def local_json(url, *, method='GET', payload=None, timeout=3):
     request = Request(url, data=json.dumps(payload or {}).encode() if method != 'GET' else None, method=method,
                       headers={'Content-Type': 'application/json'})
-    with build_opener(ProxyHandler({})).open(request, timeout=3) as response:
+    with build_opener(ProxyHandler({})).open(request, timeout=timeout) as response:
         return json.load(response)
 
 
 def active_install(data):
     marker = Path(data) / 'tmp/updates/installing.json'
-    if not marker.exists():
+    try:
+        record = json.loads(marker.read_text(encoding='utf8'))
+    except (OSError, ValueError):
         return False
-    return alive(json.loads(marker.read_text(encoding='utf8')).get('pid'))
+    return isinstance(record, dict) and alive(record.get('pid'))
 
 
 def create_plan(service, restart_args, pids):
@@ -64,7 +78,7 @@ def create_plan(service, restart_args, pids):
         if active_install(service.paths.root):
             raise ValueError('An update installation is already running')
         path, program = _create_plan(service, restart_args, pids)
-        (service.paths.tmp / 'updates/installing.json').write_text(json.dumps(dict(pid=os.getpid(), plan=str(path))), encoding='utf8')
+        _write_json_atomic(service.paths.tmp / 'updates/installing.json', dict(pid=os.getpid(), plan=str(path.resolve())))
         return path, program
 
 
@@ -108,7 +122,7 @@ def launch_helper(path, program):
                                 stdout=stream, stderr=subprocess.STDOUT, env=child_environment(),
                                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0,
                                 start_new_session=sys.platform != 'win32')
-        marker.write_text(json.dumps(dict(pid=child.pid, plan=str(path))), encoding='utf8')
+        _write_json_atomic(marker, dict(pid=child.pid, plan=str(path.resolve())))
         return child
     except Exception:
         marker.unlink(missing_ok=True)
@@ -151,8 +165,10 @@ def check_runtime(installation):
 def restart(plan, installation):
     package = Path(installation.root) / 'Pictide.app' if installation.platform == 'darwin' else Path(installation.root)
     arguments = [str(executable(package, installation.platform)), *plan['restart_args']]
-    return subprocess.Popen(arguments, cwd=installation.root, env=child_environment(), stdin=subprocess.DEVNULL,
-                     creationflags=(subprocess.CREATE_NEW_CONSOLE if '--cli' in plan['restart_args'] else subprocess.CREATE_NO_WINDOW) if sys.platform == 'win32' else 0,
+    windows_cli = sys.platform == 'win32' and '--cli' in plan['restart_args']
+    stdio = {} if windows_cli else dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen(arguments, cwd=installation.root, env=child_environment(), **stdio,
+                     creationflags=(subprocess.CREATE_NEW_CONSOLE if windows_cli else subprocess.CREATE_NO_WINDOW) if sys.platform == 'win32' else 0,
                      start_new_session=sys.platform != 'win32')
 
 
@@ -163,12 +179,16 @@ def apply_plan(path, *, checker=check_runtime, restarter=restart):
     if not path.is_relative_to(data / 'tmp/updates'):
         raise ValueError('Invalid update plan location')
     with UpdateLease(data):
+        marker = data / 'tmp/updates/installing.json'
+        _write_json_atomic(marker, dict(pid=os.getpid(), plan=str(path)))
         try:
             return _apply_plan(path, checker=checker, restarter=restarter)
         finally:
-            marker = data / 'tmp/updates/installing.json'
-            if marker.exists() and json.loads(marker.read_text(encoding='utf8')).get('plan') == str(path):
-                marker.unlink()
+            try:
+                if marker.exists() and json.loads(marker.read_text(encoding='utf8')).get('plan') == str(path):
+                    marker.unlink(missing_ok=True)
+            except (OSError, ValueError):
+                marker.unlink(missing_ok=True)
 
 
 def _apply_plan(path, *, checker, restarter):
@@ -217,12 +237,23 @@ def _apply_plan(path, *, checker, restarter):
         result.write_text(json.dumps({'phase': 'installed', 'version': plan['version'], 'backup': str(backup)}), encoding='utf8')
         restarter(plan, installation)
     except Exception as error:
+        rollback_errors = []
         for name in replaced:
-            remove(root / name)
+            try:
+                remove(root / name)
+            except Exception as cleanup_error:
+                rollback_errors.append(f'remove {name}: {cleanup_error}')
+        for name in replaced:
             if name in originals:
-                copy(backup / 'program' / name, root / name)
+                try:
+                    copy(backup / 'program' / name, root / name)
+                except Exception as restore_error:
+                    rollback_errors.append(f'restore {name}: {restore_error}')
+        detail = str(error)
+        if rollback_errors:
+            detail += ' (rollback issues: ' + '; '.join(rollback_errors) + ')'
         try:
-            result.write_text(json.dumps({'phase': 'rolled_back', 'version': installation.version, 'error': str(error), 'backup': str(backup)}), encoding='utf8')
+            result.write_text(json.dumps({'phase': 'rolled_back', 'version': installation.version, 'error': detail, 'backup': str(backup)}), encoding='utf8')
         finally:
             restarter(plan, installation)
         raise

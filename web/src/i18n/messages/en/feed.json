@@ -157,5 +157,6 @@
   "到期且未喜欢的本地图片及提示词 JSON 将永久删除。撤回喜欢后保留 24 小时缓冲；任务记录和 ComfyUI 文件保留。": "Expired unliked local images and prompt JSON are permanently deleted. Unliking grants a 24-hour grace period. Task history and ComfyUI files are retained.",
   "取消授权": "Cancel authorization",
   "正在测试连接": "Testing connection",
-  "用户数据已导出": "User data exported"
+  "用户数据已导出": "User data exported",
+  "快捷键 · ?": "Keyboard shortcuts · ?"
 }
