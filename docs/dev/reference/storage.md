@@ -4,7 +4,7 @@
 
 [Data Layout and Responsibilities](../data-layout.md) · [Calls and Data Flow](../architecture/flows.md)
 
-The main business database stores application state, the personal preset database stores presets and library selection, and library files under libraries store offline statistics. This page records current ownership and associations, rather than serving as an upgrade procedure for old versions.
+The main business database stores application state, the personal preset database stores presets, custom tag types, and library selection, and library files under libraries store offline statistics (and optional built-in tag taxonomy tables). This page records current ownership and associations, rather than serving as an upgrade procedure for old versions.
 
 ## Main Database Ownership
 
@@ -12,7 +12,7 @@ The main business database stores application state, the personal preset databas
 | --- | --- |
 | `backends` / `backend_revisions` | Current configuration entries and immutable historical snapshots |
 | `jobs` / `generation_batches` | Individual tasks, batch idempotency, and execution context |
-| `artifacts` / `feedback` | Image source, hidden/cleaned state, and -1/1 feedback; withdrawal removes the current rating |
+| `artifacts` / `feedback` | Image source, hidden/cleaned state, 24-hour `unliked_protected_until` deadline, and -1/1 feedback; withdrawal removes the current rating |
 | `pending_image_deletions` | Persistent reclamation queue for local images, JSON and per-artifact thumbnail caches |
 | `roam_*` | Viewing position, prefetch ownership, settings, anchors, and pause state |
 | `general_settings` | Theme, language, and image transition effects |
@@ -27,10 +27,13 @@ SQLite initialization adds roam tables with `CREATE TABLE IF NOT EXISTS`, preser
 
 | Table | Data |
 | --- | --- |
-| `roam_jobs` | `job_id` is the primary key and references `jobs`; also stores `epoch`, `candidate` JSON, and `created_at`. Candidate JSON contains `candidate_id`, `preset_id`, `policy`, positive/negative text, `features`, and `terms`. Tags include source, ID, text/category/polarity at that time, and `content_revision`. |
-| `roam_settings` | Prefetch count, history limit, backend/preset, mode, liked scope, canvas-pool mode, and epoch. |
+| `roam_jobs` | `job_id` is the primary key and references `jobs`; also stores `epoch`, `candidate` JSON, `created_at`, and nullable `discarded_at`. Candidate JSON contains `candidate_id`, `preset_id`, `policy`, positive/negative text, `features`, and `terms`. Tags include source, ID, text/category/polarity at that time, and `content_revision`. |
+| `roam_settings` | Prefetch count, history limit, backend/preset, mode (`'random'` / `'along'`; legacy `'stay'` migrated to `'random'`), liked scope, canvas-pool mode, and epoch. |
+| `roam_display_settings` | Single-row `playback_style` (`single` / `scroll`) and `scroll_speed` (`slow` / `normal` / `fast`). |
 | `roam_playback_settings` / `roam_candidate_settings` | Autoplay interval and candidate combination count. |
-| `roam_recommendation_settings` / `roam_anchor_settings` | Recommendation strength/Strong multiplier and `pinned_positive`, `excluded_positive`, `preset_base_positive`, plus nullable `pinned_canvas` JSON. New anchor fields get empty defaults on initialization while keeping the prefetch epoch. |
+| `roam_relaxation_settings` | `relax_enabled`, `relax_min_anchors`, `relax_pool_target`, and `max_tags_limit` for high-anchor exploration. |
+| `roam_recommendation_settings` / `roam_anchor_settings` | Recommendation strength/Strong multiplier and `pinned_positive`, `excluded_positive`, `pinned_types`, `preset_base_positive`, plus nullable `pinned_canvas` JSON. New anchor fields get empty defaults on initialization while keeping the prefetch epoch. |
+| `roam_origins` / `roam_positions` / `roam_images` (view) / `artifact_revision_offset` | Liked original references started in Roam (`POST /api/roam/start`) and optional Roam-only anchor positions `(roam_ts, roam_id)` for in-place regenerations (`POST /api/roam/regenerate`); the `roam_images` view unifies native `roam_jobs` artifacts and `roam_origins` references and exposes `(roam_ts, roam_id, roam_sub)` so regenerations stay right after their source image while keeping `artifacts.created_at` true; `artifact_revision_offset` preserves monotonic list revisions when a hidden origin becomes visible again. |
 | `roam_runs` | `epoch` is the primary key; `error` is this version's pause reason. An existing record means paused. |
 | `roam_view` | Viewing position for the single local user. `actor_id` is fixed to `local` and is the primary key; nullable `artifact_id` references `artifacts`; `viewed_at` is a nonnegative safe-integer timestamp in milliseconds. Only strictly newer saves replace the value, preventing out-of-order requests from moving it backward. |
 
@@ -55,7 +58,7 @@ Generation batches and individual tasks share SQLite; there is no separate batch
 
 The batch and all tasks are written in one transaction. Network retries retrieve the original batch by request ID. Each task still references its submission-time backend revision; artifacts remain linked through `artifacts.job_id`.
 
-Image sections reuse task ownership: images linked through `roam_jobs` belong to Roam; all others belong to Generate. Queries naturally place manual images created before the upgrade in Generate, without rewriting, moving, or deleting existing images or prompt JSON, or changing feedback. Liked retains images across sources, and history cleanup settings apply to both image types.
+Image sections reuse task ownership and Roam origin references: native Roam images are linked through `roam_jobs`, while visible Roam membership (via the `roam_images` view) includes images linked through either `roam_jobs` or `roam_origins` (liked originals started in Roam via `/api/roam/start`); all other images belong to Generate. Queries naturally place manual images created before the upgrade in Generate, without rewriting, moving, or deleting existing images or prompt JSON, or changing feedback. Liked retains images across sources, and history cleanup settings apply to both image types.
 
 ## Prompt Preparation
 
@@ -101,7 +104,7 @@ Deleting an image removes its score cache in the same transaction, whether delet
 
 The library's dataset.min_cooccurrence records the minimum relation count used during processing and is retained through import, upload, and release export. Orchestration and candidate generation use it as the lower bound for minimum co-occurrence count. The base library uses 10; the current reduced library uses 1000.
 
-In `libraries/*.sqlite3`, tags stores `id,name,post_count`; correlations stores `pmi,count` for unordered tag pairs; dataset stores source/status. Personal configuration lives separately in `db/candidate.sqlite3`: presets stores editable presets, and library_selection stores the current library filename. Uploads import statistical tables only, preserving local personal presets. Display names and category columns are not duplicated. The UI displays original names with underscores, converted to space-separated text for recommendation/generation calls.
+In `libraries/*.sqlite3`, `tags` stores `id,name,post_count`; `correlations` stores `pmi,count` for unordered tag pairs; `dataset` stores source/status; optional built-in taxonomy tables `tag_types(id,name)` and `tag_type_members(type_id,tag_id)` (with `tag_type_members_tag` index) map tags to semantic slot types. Personal configuration lives separately in `db/candidate.sqlite3`: `presets` stores editable presets, `library_selection` stores the current library filename, and `custom_tag_types(id,name,tags)` stores user-defined tag types. Uploads copy statistical tables and optional `tag_types`/`tag_type_members` tables while preserving local personal presets and custom tag types. Display names and category columns are not duplicated. The UI displays original names with underscores, converted to space-separated text for recommendation/generation calls.
 
 Offline processing supports whole-post filtering, tag exclusions, ordinary-tag frequency thresholds, and pair-count thresholds. Whole-post filtering determines the PMI population; individual tag removal preserves that population. Defaults, parameters, field definitions, and statistics are maintained in [Corpus Processing](../corpus.md#statistics-and-output-structure). The compact profile uses a pair floor of 1,000. A missing record means the statistic was not retained and its exact count is unknown. PMI uses base-2 logarithms.
 

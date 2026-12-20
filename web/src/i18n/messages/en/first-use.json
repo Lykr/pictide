@@ -7,14 +7,12 @@
   "复制访问地址": "Copy access address",
   "刷新访问地址": "Refresh access addresses",
   "手机扫码访问 Pictide": "Scan to open Pictide on your phone",
-  "地址对应本机的不同网卡。手机连接同一局域网后扫码，连接受阻时检查防火墙的专用网络权限。": "Addresses belong to this computer's network adapters. Connect your phone to the same LAN and scan. If blocked, check your firewall's private-network permissions.",
   "未找到局域网地址，请检查网络后刷新。": "No LAN address found. Check your network and refresh.",
   "此实例无法切换网络监听。": "This instance cannot change its network listeners.",
   "请在运行 Pictide 的电脑上通过本机地址切换局域网访问。": "Change LAN access on the Pictide computer using localhost.",
   "局域网设置需要 enabled 布尔值。": "LAN settings require an enabled boolean.",
   "未找到可用局域网地址，请先将电脑连接到局域网。": "No LAN address is available. Connect this computer to a local network first.",
   "局域网监听开启失败，请检查网络和端口后重试。": "Could not open the LAN listener. Check the network and port, then retry.",
-  "收藏导出": "Export favorites",
   "下载原图": "Download original",
   "多选导出": "Select to export",
   "退出选择": "Exit selection",
@@ -29,5 +27,7 @@
   "请选择 1–1000 张喜欢的图片。": "Select between 1 and 1,000 liked images.",
   "使用推荐 Anima 工作流": "Use recommended Anima workflow",
   "请选择有效的 ComfyUI 推荐工作流。": "Select a valid recommended ComfyUI workflow.",
-  "撤回喜欢后保留 24 小时缓冲，之后按清理规则处理。任务记录和 ComfyUI 文件保留。": "Removing a like starts a 24-hour grace period before cleanup rules apply. Task history and ComfyUI files are kept."
+  "撤回喜欢后保留 24 小时缓冲，之后按清理规则处理。任务记录和 ComfyUI 文件保留。": "Removing a like starts a 24-hour grace period before cleanup rules apply. Task history and ComfyUI files are kept.",
+  "导出喜欢图片": "Export liked images",
+  "地址对应本机网卡；手机连接同一局域网后扫码，连接受阻时检查防火墙的专用网络权限。": "Each address maps to a local network adapter. Scan from a phone on the same LAN, and check firewall private-network permissions if blocked."
 }

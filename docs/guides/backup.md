@@ -21,7 +21,7 @@ To store data on another drive, follow the steps for [Windows](setup/windows.md#
 
 Backups also contain prompt presets, workflows, libraries, recommendation dependencies, and API keys. Store them securely.
 
-For a smaller transfer containing liked images and learned preferences, use **Settings → User data → Export user data**. Import that ZIP on the destination computer from the same settings tab. The import validates the archive and automatically backs up the destination database first. It does not include API keys, presets, canvas pools, models, libraries, or general and roam settings.
+For a smaller selective transfer, use **Settings → User data → Export selected user data**, choosing **Liked images and prompts** and/or **Feedback and learned preferences**. Import that ZIP on the destination computer from the same settings tab; only categories present in the archive are applied. The import validates the archive and automatically backs up the destination database first. It does not include API keys, presets, canvas pools, models, libraries, or general and roam settings.
 
 When moving between operating systems, prepare the appropriate application first, then copy `db/`, `images/`, `workflows/`, `history-cleanup.json`, `libraries/`, and `models/` from the same backup. Leave the old operating system's runtime behind.
 

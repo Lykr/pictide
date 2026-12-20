@@ -36,7 +36,7 @@ Before directly modifying existing user data, back it up. Present historical dat
 
 ## Prepare a checkout
 
-Source development needs Git, Python 3.10+, Node.js 20.19+ or 22.12+, and the pnpm version declared in `web/package.json`. Runtime dependencies are in `backend/requirements.txt`; offline processing dependencies are in `corpus/requirements.txt`. Install frontend dependencies from the lockfile.
+Source development needs Git, Python 3.10+, Node.js 22.13+ (required by `pnpm@11.25.0`), and the pnpm version declared in `web/package.json`. Runtime dependencies are in `backend/requirements.txt`; offline processing dependencies are in `corpus/requirements.txt`. Install frontend dependencies from the lockfile.
 
 Follow the instructions for your system:
 

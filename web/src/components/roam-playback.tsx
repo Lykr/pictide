@@ -30,7 +30,7 @@ export function RoamPlaybackButton({ immersive = false }: { immersive?: boolean 
   </Button>;
 }
 
-type PromptMode = "random" | "along" | "stay";
+type PromptMode = "random" | "along";
 type RecommendationStrength = "standard" | "strong";
 type ModeChoices = { liked_tags_only: boolean; prompt_mode: PromptMode; recommendation_strength: RecommendationStrength };
 type DisplayChoices = { playback_style: 'single' | 'scroll'; scroll_speed: 'slow' | 'normal' | 'fast' };
@@ -63,7 +63,7 @@ function RoamChoices({ value, disabled = false, onChange, compact = false }: {
   return <div className={compact ? "grid gap-1" : "form-grid"}>
     <div className={compact ? "roam-choice flex min-h-8 flex-wrap items-center justify-between gap-2" : "settings-field"}>
       <span className="field-caption whitespace-nowrap">{t("偏好范围")}<HelpTip text={t("选择从哪些标签中寻找画面灵感。")} /></span>
-      <ToggleGroup type="single" size="sm" value={value.liked_tags_only ? "liked" : "all"} disabled={disabled || value.prompt_mode === "stay"} aria-label={t("偏好范围")} onValueChange={next => { if (next) onChange({ liked_tags_only: next === "liked" }); }}>
+      <ToggleGroup type="single" size="sm" value={value.liked_tags_only ? "liked" : "all"} disabled={disabled} aria-label={t("偏好范围")} onValueChange={next => { if (next) onChange({ liked_tags_only: next === "liked" }); }}>
         <ToggleGroupItem value="all" aria-label={t("全部")} data-tooltip={t("从完整词库探索更多画面。")}>{t("全部")}</ToggleGroupItem>
         <ToggleGroupItem value="liked" aria-label={t("喜欢")} data-tooltip={t("围绕喜欢过的图片元素继续探索。")}>{t("喜欢")}</ToggleGroupItem>
       </ToggleGroup>
@@ -73,7 +73,6 @@ function RoamChoices({ value, disabled = false, onChange, compact = false }: {
       <ToggleGroup type="single" size="sm" value={value.prompt_mode} disabled={disabled} aria-label={t("漫游方式")} onValueChange={next => { if (next) onChange({ prompt_mode: next as PromptMode }); }}>
         <ToggleGroupItem value="random" aria-label={t("漂流")} data-tooltip={t("每张探索新的画面组合。")}>{t("漂流")}</ToggleGroupItem>
         <ToggleGroupItem value="along" aria-label={t("顺流")} data-tooltip={t("沿着当前画面逐步变化。")}>{t("顺流")}</ToggleGroupItem>
-        <ToggleGroupItem value="stay" aria-label={t("停泊")} data-tooltip={t("保持提示词，探索同一描述的不同画面。")}>{t("停泊")}</ToggleGroupItem>
       </ToggleGroup>
     </div>
     <div className={compact ? "roam-choice flex min-h-8 flex-wrap items-center justify-between gap-2" : "settings-field"}>
@@ -139,7 +138,7 @@ export function RoamOptions({ buttonRef }: { buttonRef?: React.Ref<HTMLButtonEle
     if (next) { dirty.current = false; setDraft(String(settings.playback_interval_seconds)); setError(""); }
   }}>
     <PopoverTrigger asChild><IconButton ref={buttonRef} id="roam-options" icon={Settings2} label={t("漫游选项")} /></PopoverTrigger>
-    <PopoverContent forceMount hidden={!open} align="end" collisionPadding={12} className="roam-options-panel w-max gap-1 p-3" aria-label={t("漫游选项")} onOpenAutoFocus={event => { if (!open) event.preventDefault(); }} onCloseAutoFocus={event => { if (document.querySelector(".image-card.immersive")) event.preventDefault(); }}>
+    <PopoverContent forceMount hidden={!open} align="end" collisionPadding={12} className="roam-options-panel w-max gap-1 p-3" aria-label={t("漫游选项")} onOpenAutoFocus={event => { event.preventDefault(); if (open) (event.currentTarget as HTMLElement).focus({ preventScroll: true }); }} onCloseAutoFocus={event => { if (document.querySelector(".image-card.immersive")) event.preventDefault(); }}>
       <div className="grid gap-1">
         <RoamDisplayChoices compact value={settings} disabled={!ready || saving.choices} onChange={patch => void save('choices', patch)} />
         {settings.playback_style !== 'scroll' && <form className="grid grid-cols-[minmax(0,1fr)_6rem] items-center gap-3" onSubmit={event => { event.preventDefault(); void save("interval"); }}>

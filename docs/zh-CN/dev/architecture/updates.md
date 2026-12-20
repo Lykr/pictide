@@ -10,7 +10,7 @@
 
 `backend/updates/` 负责发行元数据、兼容检查、下载、包校验和独立文件替换，接口位于内部 `contracts.py`，不导入候选、推荐或生图服务。`backend/update_cli.py` 在普通启动和模型准备前编排命令行操作。Host 组装更新服务，承载 HTTP/SSE 和关闭流程；Application 在安装前检查任务、并发写入和漫游状态。
 
-通用设置通过 `GET /api/updates` 读取本地状态，只有显式 `POST /api/updates/check`、`/download`、`/install` 执行对应操作。既有 SSE 发布 `updates` 事件；下载进度不会刷新漫游或触发预取。安装只允许本机客户端，局域网客户端可以检查和查看状态。
+通用设置通过 `GET /api/updates` 读取本地状态，只有显式 `POST /api/updates/check`、`/download`、`/install` 执行对应操作。既有 SSE 发布 `updates` 事件；下载进度不会刷新漫游或触发预取。下载与安装只允许本机客户端，局域网客户端可以检查和查看状态。
 
 `--check-updates` 检查并输出 JSON，不启动服务、托盘、准备引导或 MiniLM 下载。`--update` 显式检查、下载并将安装交给独立进程；已有实例时复用其 API 和生命周期，否则先检查所选数据目录中的任务记录。交接后命令退出，让 Windows 释放可执行文件；结果保存在 `data/tmp/updates/result.json`。
 

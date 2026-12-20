@@ -54,8 +54,8 @@ def liked_tags_only_value(value):
 
 
 def prompt_mode_value(value):
-    if value not in ("random", "along", "stay"):
-        raise ValidationError("漫游方式须为 random、along 或 stay。")
+    if value not in ("random", "along"):
+        raise ValidationError("漫游方式须为 random 或 along。")
     return value
 
 
@@ -70,6 +70,28 @@ def recommendation_options(payload):
         value = options["strong_candidate_multiplier"]
         if type(value) is not int or not 1 <= value <= 5:
             raise ValidationError("强力候选倍数须为 1–5 之间的整数。")
+    return options
+
+
+RELAXATION_DEFAULTS = {"relax_enabled": True, "relax_min_anchors": 4, "relax_pool_target": 60, "max_tags_limit": 45}
+
+
+def relaxation_options(payload):
+    options = {key: payload[key] for key in RELAXATION_DEFAULTS if key in payload}
+    if "relax_enabled" in options and type(options["relax_enabled"]) is not bool:
+        raise ValidationError("宽松回退开关须为布尔值。")
+    if "relax_min_anchors" in options:
+        value = options["relax_min_anchors"]
+        if type(value) is not int or not 2 <= value <= 50:
+            raise ValidationError("触发锚点数须为 2–50 之间的整数。")
+    if "relax_pool_target" in options:
+        value = options["relax_pool_target"]
+        if type(value) is not int or not 10 <= value <= 500:
+            raise ValidationError("候选池目标数须为 10–500 之间的整数。")
+    if "max_tags_limit" in options:
+        value = options["max_tags_limit"]
+        if type(value) is not int or not 0 <= value <= 1000:
+            raise ValidationError("最大标签数须为 0–1000 之间的整数，0 表示不限制。")
     return options
 
 
@@ -96,7 +118,8 @@ class RoamSettings:
                        "prefetch_count INTEGER NOT NULL, max_history_images INTEGER NOT NULL, "
                        "backend_id TEXT NOT NULL, preset_id TEXT NOT NULL, epoch TEXT NOT NULL, "
                        "liked_tags_only INTEGER NOT NULL DEFAULT 0 CHECK(liked_tags_only IN (0,1)), "
-                       "prompt_mode TEXT NOT NULL DEFAULT 'random' CHECK(prompt_mode IN ('random','along','stay')))")
+                       "prompt_mode TEXT NOT NULL DEFAULT 'random' CHECK(prompt_mode IN ('random','along')))")
+            db.execute("UPDATE roam_settings SET prompt_mode='random' WHERE prompt_mode='stay'")
             if 'use_canvas_pool' not in {row[1] for row in db.execute('PRAGMA table_info(roam_settings)')}:
                 db.execute('ALTER TABLE roam_settings ADD COLUMN use_canvas_pool INTEGER NOT NULL DEFAULT 1')
             db.execute("CREATE TABLE IF NOT EXISTS roam_playback_settings (id INTEGER PRIMARY KEY CHECK(id=1), "
@@ -111,6 +134,14 @@ class RoamSettings:
             db.execute("CREATE TABLE IF NOT EXISTS roam_recommendation_settings (id INTEGER PRIMARY KEY CHECK(id=1), "
                        "recommendation_strength TEXT NOT NULL CHECK(recommendation_strength IN ('standard','strong')), "
                        "strong_candidate_multiplier INTEGER NOT NULL CHECK(strong_candidate_multiplier BETWEEN 1 AND 5))")
+
+            db.execute("CREATE TABLE IF NOT EXISTS roam_relaxation_settings (id INTEGER PRIMARY KEY CHECK(id=1), "
+                       "relax_enabled INTEGER NOT NULL CHECK(relax_enabled IN (0,1)), "
+                       "relax_min_anchors INTEGER NOT NULL CHECK(relax_min_anchors BETWEEN 2 AND 50), "
+                       "relax_pool_target INTEGER NOT NULL CHECK(relax_pool_target BETWEEN 10 AND 500), "
+                       "max_tags_limit INTEGER NOT NULL DEFAULT 45 CHECK(max_tags_limit BETWEEN 0 AND 1000))")
+            if 'max_tags_limit' not in {row[1] for row in db.execute('PRAGMA table_info(roam_relaxation_settings)')}:
+                db.execute('ALTER TABLE roam_relaxation_settings ADD COLUMN max_tags_limit INTEGER NOT NULL DEFAULT 45')
 
             db.execute("CREATE TABLE IF NOT EXISTS roam_anchor_settings (id INTEGER PRIMARY KEY CHECK(id=1), "
                        "pinned_positive TEXT NOT NULL, preset_base_positive TEXT NOT NULL)")
@@ -133,7 +164,7 @@ class RoamSettings:
 
     @staticmethod
     def defaults():
-        return {"prefetch_count": 2, "max_history_images": 20, "backend_id": "", "preset_id": "", "epoch": "0" * 32, "playback_interval_seconds": 8, "liked_tags_only": False, "use_canvas_pool": True, "prompt_mode": "random", "candidate_count": 10, "pinned_positive": [], "excluded_positive": [], "pinned_types": [], "preset_base_positive": [], "pinned_canvas": None, **RECOMMENDATION_DEFAULTS, **DISPLAY_DEFAULTS}
+        return {"prefetch_count": 2, "max_history_images": 20, "backend_id": "", "preset_id": "", "epoch": "0" * 32, "playback_interval_seconds": 8, "liked_tags_only": False, "use_canvas_pool": True, "prompt_mode": "random", "candidate_count": 10, "pinned_positive": [], "excluded_positive": [], "pinned_types": [], "preset_base_positive": [], "pinned_canvas": None, **RECOMMENDATION_DEFAULTS, **RELAXATION_DEFAULTS, **DISPLAY_DEFAULTS}
 
     @classmethod
     def _get(cls, db):
@@ -144,6 +175,8 @@ class RoamSettings:
         document = dict(row) if row else cls.defaults()
         document["liked_tags_only"] = bool(document["liked_tags_only"])
         document["use_canvas_pool"] = bool(document["use_canvas_pool"])
+        if document.get("prompt_mode") not in ("random", "along"):
+            document["prompt_mode"] = "random"
         document["playback_interval_seconds"] = playback[0] if playback else 8
         display = db.execute("SELECT playback_style,scroll_speed FROM roam_display_settings WHERE id=1").fetchone()
         document.update(dict(display) if display else DISPLAY_DEFAULTS)
@@ -152,6 +185,13 @@ class RoamSettings:
         recommendation = db.execute("SELECT recommendation_strength,strong_candidate_multiplier "
                                     "FROM roam_recommendation_settings WHERE id=1").fetchone()
         document.update(dict(recommendation) if recommendation else RECOMMENDATION_DEFAULTS)
+        relaxation = db.execute("SELECT relax_enabled,relax_min_anchors,relax_pool_target,max_tags_limit "
+                                "FROM roam_relaxation_settings WHERE id=1").fetchone()
+        if relaxation:
+            document.update(dict(relaxation))
+            document["relax_enabled"] = bool(document["relax_enabled"])
+        else:
+            document.update(RELAXATION_DEFAULTS)
         anchors = db.execute("SELECT pinned_positive,preset_base_positive,pinned_canvas,excluded_positive,pinned_types FROM roam_anchor_settings WHERE id=1").fetchone()
         document["pinned_positive"] = json.loads(anchors[0]) if anchors else []
         document["preset_base_positive"] = json.loads(anchors[1]) if anchors else []
@@ -226,7 +266,7 @@ class RoamSettings:
             self._save_anchors(db, document)
         return {'artifact_id': identifier, 'viewed_at': timestamp}
 
-    def save(self, count, backend_id="", preset_id="", max_history=0, playback_interval=None, liked_tags_only=None, prompt_mode=None, candidate_count=None, recommendation=None, anchors=None, use_canvas_pool=None, playback_style=None, scroll_speed=None):
+    def save(self, count, backend_id="", preset_id="", max_history=0, playback_interval=None, liked_tags_only=None, prompt_mode=None, candidate_count=None, recommendation=None, anchors=None, use_canvas_pool=None, playback_style=None, scroll_speed=None, relaxation=None):
         display = display_options(playback_style, scroll_speed)
         document = {"prefetch_count": prefetch_count(count), "backend_id": selection(backend_id, "生图后端"),
                     "max_history_images": max_history_images(max_history),
@@ -236,6 +276,7 @@ class RoamSettings:
         if use_canvas_pool is not None and type(use_canvas_pool) is not bool:
             raise ValidationError('use_canvas_pool must be a boolean.')
         recommendation = recommendation_options(recommendation or {})
+        relaxation = relaxation_options(relaxation or {})
         if liked_tags_only is not None:
             liked_tags_only_value(liked_tags_only)
         if prompt_mode is not None:
@@ -248,13 +289,14 @@ class RoamSettings:
             document["liked_tags_only"] = previous["liked_tags_only"] if liked_tags_only is None else liked_tags_only
             document["prompt_mode"] = previous["prompt_mode"] if prompt_mode is None else prompt_mode
             document['use_canvas_pool'] = previous['use_canvas_pool'] if use_canvas_pool is None else use_canvas_pool
-            document.update({key: previous[key] for key in ("pinned_positive", "excluded_positive", "pinned_types", "preset_base_positive", "pinned_canvas")})
+            document.update({key: previous[key] for key in ("pinned_positive", "excluded_positive", "pinned_types", "preset_base_positive", "pinned_canvas", *RELAXATION_DEFAULTS)})
             document.update(anchors or {})
+            document.update(relaxation)
             generation_changed = any(document[key] != previous[key] for key in
-                ("liked_tags_only", "prompt_mode", "backend_id", "preset_id", "pinned_positive", "excluded_positive", "pinned_types", "preset_base_positive", "use_canvas_pool", "pinned_canvas"))
+                ("liked_tags_only", "prompt_mode", "backend_id", "preset_id", "pinned_positive", "excluded_positive", "pinned_types", "preset_base_positive", "use_canvas_pool", "pinned_canvas", *RELAXATION_DEFAULTS))
             same_settings = not generation_changed and all(document[key] == previous[key] for key in ("prefetch_count", "max_history_images"))
             same_interval = playback_interval is None or playback_interval == previous["playback_interval_seconds"]
-            if (candidate_count is not None or recommendation or anchors is not None or display) and same_settings and same_interval:
+            if (candidate_count is not None or recommendation or relaxation or anchors is not None or display) and same_settings and same_interval:
                 document["epoch"] = previous["epoch"]
             if generation_changed:
                 Repository.discard_roam_prefetch(db)
@@ -268,6 +310,8 @@ class RoamSettings:
                 self._save_candidate_count(db, candidate_count)
             if recommendation:
                 self._save_recommendation(db, previous | recommendation)
+            if relaxation:
+                self._save_relaxation(db, document)
             document = self._get(db)
         return document
 
@@ -295,6 +339,16 @@ class RoamSettings:
                    tuple(document[key] for key in RECOMMENDATION_DEFAULTS))
 
     @staticmethod
+    def _save_relaxation(db, document):
+        db.execute("INSERT INTO roam_relaxation_settings (id,relax_enabled,relax_min_anchors,relax_pool_target,max_tags_limit) "
+                   "VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                   "relax_enabled=excluded.relax_enabled,"
+                   "relax_min_anchors=excluded.relax_min_anchors,"
+                   "relax_pool_target=excluded.relax_pool_target,"
+                   "max_tags_limit=excluded.max_tags_limit",
+                   (int(bool(document["relax_enabled"])), document["relax_min_anchors"], document["relax_pool_target"], document["max_tags_limit"]))
+
+    @staticmethod
     def _save_anchors(db, document):
         db.execute("INSERT INTO roam_anchor_settings (id,pinned_positive,preset_base_positive,pinned_canvas,excluded_positive,pinned_types) "
                    "VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
@@ -304,11 +358,12 @@ class RoamSettings:
                    tuple(json.dumps(document.get(key), ensure_ascii=False)
                          for key in ('pinned_positive', 'preset_base_positive', 'pinned_canvas', 'excluded_positive', 'pinned_types')))
 
-    def save_options(self, liked_tags_only=None, playback_interval=None, prompt_mode=None, candidate_count=None, recommendation=None, anchors=None, use_canvas_pool=None, playback_style=None, scroll_speed=None):
+    def save_options(self, liked_tags_only=None, playback_interval=None, prompt_mode=None, candidate_count=None, recommendation=None, anchors=None, use_canvas_pool=None, playback_style=None, scroll_speed=None, relaxation=None):
         display = display_options(playback_style, scroll_speed)
         if use_canvas_pool is not None and type(use_canvas_pool) is not bool:
             raise ValidationError('use_canvas_pool must be a boolean.')
         recommendation = recommendation_options(recommendation or {})
+        relaxation = relaxation_options(relaxation or {})
         if liked_tags_only is not None:
             liked_tags_only_value(liked_tags_only)
         if playback_interval is not None:
@@ -324,6 +379,7 @@ class RoamSettings:
             changed = ((use_canvas_pool is not None and use_canvas_pool != document['use_canvas_pool'])
                        or (liked_tags_only is not None and liked_tags_only != document["liked_tags_only"])
                        or (prompt_mode is not None and prompt_mode != document["prompt_mode"])
+                       or any(relaxation[key] != document[key] for key in relaxation)
                        or (anchors is not None and (
                            anchors["pinned_positive"] != document["pinned_positive"]
                            or anchors.get("excluded_positive", document["excluded_positive"]) != document["excluded_positive"]
@@ -339,13 +395,20 @@ class RoamSettings:
                     document["liked_tags_only"] = liked_tags_only
                 if prompt_mode is not None:
                     document["prompt_mode"] = prompt_mode
+                if relaxation:
+                    document.update(relaxation)
                 document["epoch"] = uuid.uuid4().hex
                 Repository.discard_roam_prefetch(db)
                 self._save_settings(db, document)
                 self._save_anchors(db, document)
-            elif anchors is not None:
-                # First install records the current preset baseline without discarding valid images.
-                self._save_anchors(db, document | anchors)
+                if relaxation:
+                    self._save_relaxation(db, document)
+            else:
+                if anchors is not None:
+                    # First install records the current preset baseline without discarding valid images.
+                    self._save_anchors(db, document | anchors)
+                if relaxation:
+                    self._save_relaxation(db, document | relaxation)
             if playback_interval is not None:
                 self._save_playback(db, playback_interval)
             if display:

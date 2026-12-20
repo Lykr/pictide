@@ -21,6 +21,27 @@ export function strongCandidateMultiplier(value) {
   return count;
 }
 
+export function relaxMinAnchors(value) {
+  if (!['number', 'string'].includes(typeof value) || typeof value === 'string' && !value.trim()) throw new Error(t("请输入触发锚点数。"));
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 2 || count > 50) throw new Error(t("触发锚点数须为 2–50 之间的整数。"));
+  return count;
+}
+
+export function relaxPoolTarget(value) {
+  if (!['number', 'string'].includes(typeof value) || typeof value === 'string' && !value.trim()) throw new Error(t("请输入候选池目标数。"));
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 10 || count > 500) throw new Error(t("候选池目标数须为 10–500 之间的整数。"));
+  return count;
+}
+
+export function maxTagsLimit(value) {
+  if (!['number', 'string'].includes(typeof value) || typeof value === 'string' && !value.trim()) throw new Error(t("请输入最大标签数。"));
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 0 || count > 1000) throw new Error(t("最大标签数须为 0–1000 之间的整数，0 表示不限制。"));
+  return count;
+}
+
 export function maxHistoryImages(value) {
   if (!['number', 'string'].includes(typeof value) || typeof value === 'string' && !value.trim()) {
     throw new Error(t("请输入历史图片数量上限。"));
@@ -71,7 +92,7 @@ export function likedTagsWait(result, waitingForNext) {
 
 // These fields change future prompts/images and invalidate the prefetched window.
 export function roamGenerationChanged(previous, next) {
-  return ['liked_tags_only', 'prompt_mode', 'backend_id', 'preset_id', 'use_canvas_pool'].some(key => previous[key] !== next[key])
+  return ['liked_tags_only', 'prompt_mode', 'backend_id', 'preset_id', 'use_canvas_pool', 'relax_enabled', 'relax_min_anchors', 'relax_pool_target', 'max_tags_limit'].some(key => previous[key] !== next[key])
     || JSON.stringify(previous.pinned_canvas ?? null) !== JSON.stringify(next.pinned_canvas ?? null)
     || ['pinned_positive', 'excluded_positive', 'pinned_types', 'preset_base_positive'].some(key => JSON.stringify(previous[key] ?? []) !== JSON.stringify(next[key] ?? []));
 }

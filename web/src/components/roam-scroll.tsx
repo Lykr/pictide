@@ -183,7 +183,7 @@ export function RoamScroll({ artifacts, currentId, active, speed, busy, blurred 
             geometry.current.set(item.id, { width: image.naturalWidth, height: image.naturalHeight });
             setLoadVersion(version => version + 1);
           }} onError={() => { failed.current.add(item.id); setLoadVersion(version => version + 1); app.scrollImageFailed(item.id); }} />
-        {!loaded.current.has(item.id) && !failed.current.has(item.id) && <span className="roam-scroll-loading" aria-label={t('正在读取图片…')}><LoaderCircle aria-hidden="true" /></span>}
+        {!loaded.current.has(item.id) && !failed.current.has(item.id) && <span className="roam-scroll-loading" aria-label={t('图片加载中')}><LoaderCircle aria-hidden="true" /></span>}
         {item.feedback === 1 && <span className="roam-scroll-liked" data-liked-marker aria-label={t('已喜欢')}><Heart aria-hidden="true" /></span>}
       </button>)}
     </div>

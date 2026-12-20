@@ -75,8 +75,6 @@ class CooccurrenceSmoke(unittest.TestCase):
         with patch.object(self.service, "_advance", side_effect=AssertionError("blocked reference must restart")):
             along = self.service.provider.generate(blocked, dict(prompt_mode="along", previous_candidate=reference))[0]
         self.assertTrue(all(text not in along.positive for text in variables))
-        stay = self.service.provider.generate(blocked, dict(prompt_mode="stay", previous_candidate=reference))[0]
-        self.assertEqual(stay.positive, initial["positive"])
 
     def test_roam_excludes_exact_positive_terms_across_preset_and_sampling(self):
         options = dict(preset_id="test", mode="fixed_seed", seed=19)
@@ -129,8 +127,6 @@ class CooccurrenceSmoke(unittest.TestCase):
                          negative=initial["negative"], terms=initial["selected_tags"])
         along = self.service.provider.generate(changed, dict(prompt_mode="along", previous_candidate=reference))[0]
         self.assertTrue(set(along.positive.split(", ")).isdisjoint(variables))
-        stay = self.service.provider.generate(changed, dict(prompt_mode="stay", previous_candidate=reference))[0]
-        self.assertEqual(stay.positive, initial["positive"])
 
     def test_anchor_pmi_and_seed(self):
         options = dict(preset_id="test",mode="fixed_seed",seed=19)
@@ -220,27 +216,6 @@ class CooccurrenceSmoke(unittest.TestCase):
             if previous_ids is not None:
                 self.assertLessEqual(len(ids ^ previous_ids), 2)
             previous_ids = ids
-
-    def test_roam_stay_preserves_complete_text_and_snapshot(self):
-        reference = dict(candidate_id="original-combination", positive="custom phrase, blue sky",
-                         negative="(blurry:1.2), old negative", terms=[
-            dict(source_id="old-source", id="text:custom", text="custom phrase", categories=[], channel="positive"),
-            dict(source_id="old-source", id="1", text="blue sky", categories=["general"], channel="positive"),
-            dict(source_id="old-source", id="text:negative", text="(blurry:1.2), old negative", categories=[], channel="negative")])
-        context = dict(preset_id="test", mode="sequence", sequence_step=999)
-        with patch.object(self.service, "generate", side_effect=AssertionError("stay must not draw tags")):
-            pool = self.service.provider.generate(context, dict(count=4, prompt_mode="stay",
-                        previous_candidate=reference, allowed_positive_tags=[]))
-        self.assertEqual(len(pool), 1)
-        self.assertEqual((pool[0].id, pool[0].positive, pool[0].negative),
-                         (reference["candidate_id"], reference["positive"], reference["negative"]))
-        self.assertEqual([(term.source_id, term.id, term.text, term.categories, term.channel) for term in pool[0].terms],
-                         [(term["source_id"], term["id"], term["text"], tuple(term["categories"]), term["channel"])
-                          for term in reference["terms"]])
-        with patch.object(self.service, "_sequence", side_effect=AssertionError("roam must not replay a sequence")):
-            first = self.service.provider.generate(context, dict(prompt_mode="stay", previous_candidate=None))[0]
-        self.assertTrue(first.positive.startswith("blue sky, "))
-        self.assertEqual(first.negative, "blurry")
 
     def test_roam_along_pool_uses_same_selected_reference_and_budget(self):
         from dataclasses import asdict

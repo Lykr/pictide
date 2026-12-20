@@ -13,7 +13,7 @@
 | PUT | `/api/candidate/library` | JSON `{filename}` | `{selected}`; takes effect immediately |
 | DELETE | `/api/candidate/library` | JSON `{filename}` | `{selected,libraries,deleted}` |
 
-Files are stored in `libraries/` under the selected data directory. GET refreshes the directory and selected file status. A valid file requires the tags, correlations, and dataset tables, a source status of ready, and dataset.min_cooccurrence as a positive-integer lower bound for relations retained in the library. Uploads and gzip decompression each support a maximum of 2 GiB. Duplicate filenames are automatically numbered, and only statistical tables are copied. After a successful upload, the page calls PUT to select the file automatically. The selection is saved in the personal configuration database; existing presets, jobs, and prefetched results are preserved. Status changes reuse the candidate event.
+Files are stored in `libraries/` under the selected data directory. GET refreshes the directory and selected file status. A valid file requires the tags, correlations, and dataset tables, a source status of ready, and dataset.min_cooccurrence as a positive-integer lower bound for relations retained in the library. Uploads and gzip decompression each support a maximum of 2 GiB. Duplicate filenames are automatically numbered, and only statistical tables (plus optional built-in `tag_types` and `tag_type_members` tables) are copied. After a successful upload, the page calls PUT to select the file automatically. The selection is saved in the personal configuration database; existing presets, jobs, and prefetched results are preserved. Status changes reuse the candidate event.
 
 DELETE permanently removes one validated library file. Deleting the selected library switches to the next valid library in filename order, or to the built-in empty library when none remain. Presets, images, jobs, feedback, and learned preferences are unchanged. Invalid, missing, or in-use files return `400` without changing the selection.
 
@@ -30,10 +30,12 @@ DELETE permanently removes one validated library file. Deleting the selected lib
 | POST | `/api/candidate/generate` | Candidate generation parameters | Complete combination and report |
 | POST | `/api/candidate/relations` | `{anchor,terms:[complete terms]}` | `{anchor:{text,known},relations:[{text,known,pmi,count}]}` |
 | GET | `/api/candidate/tag-types` | Optional `query` | `{tag_types:[{id,name,source,count,tags?}]}`; combines custom and built-in types |
-| POST | `/api/candidate/tag-types` | `{name,tags:[terms]}` | Created custom tag type `{id,name,source:"custom",count,tags}` |
+| POST | `/api/candidate/tag-types` | `{name,tags:[terms],id?}` | `200`; created custom tag type `{id,name,source:"custom",count,tags}` |
 | PUT | `/api/candidate/tag-types/{id}` | `{name,tags:[terms]}` | Updated custom tag type |
 | DELETE | `/api/candidate/tag-types/{id}` | `{}` | `{deleted:boolean,id}`; prunes the type from Roam `pinned_types` |
 | POST | `/api/candidate/tag-types/resolve` | `{tags:[terms]}` | `{types:{tag:[{id,name,source}]}}`; maps tags to all matching built-in and custom types |
+
+Tag-type `POST`/`PUT` requests have a 256,000-byte body limit. Custom tag-type names must be 1–80 characters (unique case-insensitively), with 1–500 non-empty tag strings. `builtin:` types come from the active vocabulary and are read-only; `custom:` types are editable and stored in the personal configuration database.
 
 The library is read-only, with no HTTP endpoints for adding, editing, or deleting library terms. Original names retain underscores, such as black_hair. Search treats spaces as equivalent and sorts by descending frequency, then by name for ties. Final candidate output uses comma-separated terms with spaces between words.
 
@@ -53,7 +55,7 @@ When the personal preset store is empty, startup creates the `default` preset wi
 | `change_budget` | Integer 0–2000 | 2 |
 | `blocked_keywords` | Array of keyword strings | `[]` |
 
-The number of fixed positive terms must not exceed max_tags. Newly added positive terms must satisfy PMI and minimum co-occurrence requirements with existing positive terms from the library. Custom fixed terms have no statistics and do not participate in correlation thresholds. Negative terms do not participate in PMI comparisons, but automatic selection excludes terms whose full names match entries in the negative list (case-insensitive, treating spaces and underscores as equivalent); explicitly fixed positive terms are retained. Keywords filter only newly selected terms, with case-insensitive matching and equivalence between spaces and underscores.
+The number of fixed positive terms must not exceed max_tags. Newly added positive terms must satisfy PMI and minimum co-occurrence requirements with existing positive terms from the library. When at least 4 conditioning anchors are active and the strict all-anchor intersection drops below 60 candidates (defaults configurable in Roam via `relax_enabled`, `relax_min_anchors`, and `relax_pool_target`; standalone `/api/candidate/generate` uses these defaults), expansion switches to a quorum-relaxed fallback (highest quorum down to 2 matching anchors, or 1 if none match 2+, scored by mean PMI across all active anchors with unmatched non-conflicting anchors treated at `min(0, pmi_threshold)`, plus mild frequency damping `1 / log2(max(4, post_count))`). Even in relaxed mode, strict conflict veto applies against every active anchor and newly selected tag: pairs with stored `pmi <= -1.0` or missing pairs whose independent expected co-occurrence implies `pmi <= -1.0` (`post_count(a) * post_count(b) >= 2 * dataset.min_cooccurrence * dataset.post_count`) are excluded. Flow reference validation applies the same relaxation (`>= 2` matching anchors once the anchor threshold is reached) and conflict veto. When the library includes `tag_types`, candidate weights also favor uncovered types (`2.0×`) and downweight already-covered types (`1 / (1 + count)`). Custom fixed terms have no statistics and do not participate in correlation thresholds. Negative terms do not participate in PMI comparisons, but automatic selection excludes terms whose full names match entries in the negative list (case-insensitive, treating spaces and underscores as equivalent); explicitly fixed positive terms are retained. Keywords filter only newly selected terms, with case-insensitive matching and equivalence between spaces and underscores.
 
 ### Candidate generation parameters
 
@@ -66,7 +68,7 @@ The number of fixed positive terms must not exceed max_tags. Newly added positiv
 | `max_steps` | Integer 1–1000000; 100 when omitted; expansion search limit for all modes |
 | `seed_control` / `step_control` | `fixed / increment / decrement / randomize`; default fixed |
 | `document` | Optional preset draft that overrides the saved preset contents |
-| `pinned_types` | Optional array of tag-type IDs (`builtin:<slot>` or `custom:<id>`); each pinned type forces one randomly sampled member tag (coherence-weighted first, falling back to frequency/uniform) |
+| `pinned_types` | Optional array of up to 10 tag-type IDs (`builtin:<slot>` or `custom:<id>`); each pinned type forces one randomly sampled member tag (coherence-weighted first, falling back to frequency/uniform) |
 | `backend_id` | Optional saved image API for preview conversion. Omit to generate tags only; a natural-language backend adds `rendered`. This is App orchestration, not a Candidate algorithm parameter. |
 
 Post-generation controls advance the parameters for the next round during multi-round job generation. A single preview returns the current result without advancing automatically. random_each_run creates a new prompt seed on every generation; the image seed is configured separately in the job request.

@@ -31,9 +31,9 @@ The [shadcn preset](https://ui.shadcn.com/create?preset=b1VlIttI) uses Radix, Lu
 
 ## Product terminology
 
-Vocabulary tags are complete labels from the dataset. Ratings are `general`, `sensitive`, `questionable`, and `explicit`; the interface does not invent separate author, character, or work categories. A preset combines fixed positive terms, negative terms, and cooccurrence settings over a read-only SQLite vocabulary. Prompts groups vocabulary, composition, and preview; it does not expose an editable tag library or slot solver.
+Vocabulary tags are complete labels from the dataset. Ratings are `general`, `sensitive`, `questionable`, and `explicit`; the interface does not expose raw Danbooru author, character, or work category columns, though it supports built-in taxonomy slot types and user-defined custom tag types for grouping and random type pinning. A preset combines fixed positive terms, negative terms, and cooccurrence settings over a read-only SQLite vocabulary. Prompts groups vocabulary, tag types, composition, and preview; it does not expose an editable tag library or slot solver.
 
-Blocked keywords use a shared Textarea, one per line. Preserve editing line breaks; normalize and deduplicate on save. Matching is case-insensitive substring matching with equivalent spaces and underscores. Blocking affects newly drawn terms, not fixed terms, negative terms, or retained terms.
+Blocked keywords use a shared Textarea, one per line. Preserve editing line breaks; normalize and deduplicate on save. Matching is case-insensitive substring matching with equivalent spaces and underscores. Blocking affects newly drawn terms, not fixed terms, negative terms, or terms retained across Flow steps or Regenerate.
 
 Fixed terms support search, free text, keyboard selection, removal, and ordering by drag handle or move controls. Enter adds a selected or complete term, while IME composition remains editable. Adding a term clears the entry. Unknown free text is allowed and contributes no vocabulary cooccurrence statistics. Term badges distinguish vocabulary and free-text states using normalized exact matching; loading and unresolved states remain distinct. Reuse the existing related-term data rather than adding a second query contract.
 

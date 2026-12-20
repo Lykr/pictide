@@ -29,7 +29,7 @@ export function PromptSettings() {
           <div className="settings-field"><Label htmlFor="prompt-api-url">{t('API 地址')}</Label><Input id="prompt-api-url" type="url" required placeholder="https://example.com/v1" {...input('base_url')} /></div>
           <div className="settings-field"><Label htmlFor="prompt-api-model">{t('文本模型')}</Label><Input id="prompt-api-model" required {...input('model')} /></div>
         </div>
-        <div className="settings-field"><Label htmlFor="prompt-api-key">API Key</Label><Input id="prompt-api-key" type="password" autoComplete="new-password" {...input('key')} onFocus={e => { if (state.hasKey) e.target.select(); }} /></div>
+        <div className="settings-field"><Label htmlFor="prompt-api-key"><span className="field-caption">API Key<HelpTip text={t("可选。保留遮罩不修改密钥，清空并保存可移除。")} /></span></Label><Input id="prompt-api-key" type="password" autoComplete="new-password" {...input('key')} onFocus={e => { if (state.hasKey) e.target.select(); }} /></div>
       </> : <>
         {state.account?.connected && <p>{state.account.email || 'ChatGPT'} · {t(state.account.plan_enabled ? '已连接' : '尚未授权使用订阅额度')}</p>}
         <div className="flex flex-wrap items-center gap-2">

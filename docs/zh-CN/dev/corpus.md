@@ -12,7 +12,8 @@
 | --- | --- |
 | `corpus/download.py` | 可选的元数据下载器，固定版本并校验 SHA-256 |
 | `corpus/importer.py` | 去重、词频、共现次数、PMI 与成品 SQLite 导出 |
-| `corpus/portable.py`、`corpus/resources.json` | 便携词库准备与固定源数据文件校验清单 |
+| `corpus/portable.py`、`corpus/resources.json` | 便携词库准备与固定源数据校验清单（Danbooru Parquet 与 `taxonomy` 快照） |
+| `corpus/taxonomy.py` | 将固定的 `Mexes/danbooru-tag-taxonomy`（`tags.csv`）语义槽位写入 `tag_types` / `tag_type_members` 表 |
 | `scripts/prepare_vocabulary.py`、`corpus/prebuilt.json` | 导出发行词库并锁定可下载的资源文件 |
 | `scripts/export_vocabularies.py` | 导出两版独立下载词库，保持便携资源锁不变 |
 | `corpus/profiles/compact.json` | `filtered` 版与便携构建默认配置 |
@@ -31,15 +32,15 @@ python -m pip install -r corpus/requirements.txt
 
 导入器处理已有的本地文件；下载和安装环境分别执行。保留原始数据，每份成品使用 `dev/datasets/` 下的新路径，通过应用[上传或选择成品](../guides/prompts.md#添加与切换词库)。
 
-## 便携构建资源
+## 运行时词库资源
 
-本地 `scripts/build_portable.py` 默认使用 `corpus/profiles/compact.json` 对应的 `filtered` 版，可处理原始数据，也可通过 `--prebuilt-library DIR` 复用已导出的词库。两种路径都使用独立构建环境，不读写开发应用的 `data/`。本机步骤见 [Windows](setup/windows.md#构建便携包)、[Linux](setup/linux.md#构建便携包) 或 [macOS](setup/macos.md#构建便携包)。
+应用构建不包含词库数据库，也不依赖语料处理包。`backend/setup/vocabularies.json` 固定已发布的 `filtered` 和 `all-ratings` 版本；应用启动仅在本地没有有效词库时下载。启动选择与手动切换见[词库版本](../guides/vocabularies.md)。
 
-原始分片与 `download.sqlite3` 长期保存在 `dev/datasets/danbooru-2026/`；仅按固定源版本补齐缺失分片。统计中间结果与成品词库放在 `dev/cache/portable/`。清理构建缓存保留原始数据，可直接本地重新统计；有效词库缓存可离线准备发行词库。通过 `--dataset-dir`、`--cache-dir` 或 `--profile` 调整目录和处理配置。Corpus 只准备词库；MiniLM 改为[应用启动前准备](../guides/getting-started.md#推荐依赖准备)。指纹与文件校验规则见[缓存校验](#缓存校验)。下文保留其他词库规格的手动处理入口。
+下文离线工具独立于应用打包流程产出并校验可复用词库。原始分片与 `download.sqlite3` 留在 `dev/datasets/danbooru-2026/`；中间统计与报告使用 `dev/cache/portable/`，清理构建缓存会保留原始数据。
 
 ### 缓存校验
 
-`corpus/portable.py` 对规范化 JSON 身份计算哈希，身份包括固定数据集修订与文件元数据、规范化处理选项、导入器 SHA-256，以及生产时 NumPy/SciPy/PyArrow 版本。指纹决定 `dev/cache/portable/libraries/<fingerprint>/`；任一输入变化都会选择其他缓存项。
+`corpus/portable.py` 对规范化 JSON 身份计算哈希，身份包括固定数据集修订与文件元数据、规范化处理选项、导入器 SHA-256、`taxonomy` 锁定元数据、`taxonomy_processor_sha256`，以及生产时 NumPy/SciPy/PyArrow 版本。指纹决定 `dev/cache/portable/libraries/<fingerprint>/`；任一输入变化都会选择其他缓存项。`report.json` 同时记录 `taxonomy: {type_count, member_count}`。
 
 复用要求报告身份匹配、词库体积与 SHA-256 一致、SQLite `quick_check` 通过，且 dataset 行为 `ready`。缓存缺失或无效时，使用保留的原始分片与可续传统计重新构建。原始数据和构建缓存必须放在不同目录树。
 
@@ -47,7 +48,7 @@ python -m pip install -r corpus/requirements.txt
 
 ### 预构建词库
 
-在本地准备一份词库，供各平台 GitHub Actions 构建共同使用。离线处理环境安装 `corpus/requirements.txt` 后执行：
+在本地准备一份词库，供离线消费方复用；该锁独立于应用启动清单。离线处理环境安装 `corpus/requirements.txt` 后执行：
 
 ```shell
 python scripts/prepare_vocabulary.py
@@ -55,11 +56,9 @@ python scripts/prepare_vocabulary.py
 
 命令补齐固定版本的缺失原始分片，处理或复用已校验的词库缓存，再导出 `vocabulary.sqlite3` 与 `report.json`。默认导出目录是 `dev/cache/portable/exports/<fingerprint>/`。同时更新 Git 跟踪的 `corpus/prebuilt.json`，记录 `release_tag`、`fingerprint` 和每个导出文件的 `path`、`bytes`、`sha256`。通过 `--dataset-dir`、`--cache-dir`、`--profile` 或 `--output-dir` 可调整相应目录或处理配置。
 
-报告保存源数据版本与校验信息、规范化处理参数、导入器代码摘要及生产时 NumPy/SciPy/PyArrow 版本。消费端核对源数据、配置和导入器是否匹配当前检出，并校验文件完整性及 SQLite 的就绪状态。生产依赖版本保留为来源记录，消费端无需安装或匹配这些处理依赖。
+按准备脚本打印的 `gh release create` 命令上传两个文件（标签 `corpus-<fingerprint>`，prerelease，不匹配 `v*` 应用发版）。
 
-按准备脚本打印的 `gh release create` 命令上传两个文件。资源标签为 `corpus-<fingerprint>`，发布为 prerelease，并排除在最新应用版本之外；它不匹配应用的 `v*` 工作流触发规则。上传前先登录 GitHub CLI。已发布资源保持不变；词库变更使用新的资源 Release。上传成功后，再提交并推送生成的资源锁。
-
-GitHub Actions 下载锁定的文件，将所在目录传给 `--prebuilt-library`。资源缺失、过期或损坏时构建终止，CI 不回退到原始数据统计；构建只携带 MiniLM 固定运行清单，不下载或打包模型文件。发行构建只安装 `backend/requirements-release.txt`，处理原始词库的机器才需要 PyArrow、SciPy 等离线依赖。版本标签要求与发版命令见 [GitHub Actions 发版](development.md#github-actions-发版)。
+应用打包已不再读取 `corpus/prebuilt.json`；运行分发请使用下节的双版本导出流程，PyArrow 和 SciPy 仅用于离线生产。
 
 ### 导出两版词库
 
@@ -77,9 +76,11 @@ python scripts/export_vocabularies.py
 - `pictide-vocabulary-all-ratings.sqlite3` 与 `pictide-vocabulary-all-ratings.report.json`；
 - `manifest.json` 与 `SHA256SUMS`。
 
-通过 `--dataset-dir`、`--cache-dir` 或 `--output-dir` 可调整目录。命令只在本地导出，保持 `corpus/prebuilt.json` 不变，便携构建继续使用锁定的 `filtered` 资源。各版报告记录处理参数和来源，清单记录版本资产及其内容。
+通过 `--dataset-dir`、`--cache-dir` 或 `--output-dir` 可调整目录。若需在不重跑 Parquet 的前提下为已有导出词库附加标签分类，可传 `--enrich-from DIR` 与可选 `--taxonomy PATH`；传 `--write-catalog PATH`（如 `backend/setup/vocabularies.json`）可直接更新运行时下载清单。否则保持 `corpus/prebuilt.json` 与运行时下载清单不变。
 
-检查产物后，执行脚本打印的 `gh release create` 命令，以 `--prerelease --latest=false` 发布固定资源版本；上传前先登录 GitHub CLI。已发布资产保持不变，导出内容变化时使用新的内容指纹标签。本流程与前述默认 CI 资源锁准备分开，应用仍沿用 `v*` 标签发版。向用户提供两个 SQLite 资产的链接与[下载切换指南](../guides/vocabularies.md#下载与切换)。
+为单个已有词库附加内置 Danbooru 标签类型时，可运行 `python -m corpus.taxonomy --vocabulary LIBRARY.sqlite3`（可选参数：`--taxonomy PATH`、`--cache-dir DIR`、`--min-confidence FLOAT`、`--include-unapproved`）。
+
+检查产物后，执行脚本打印的 `gh release create` 命令，以 `--prerelease --latest=false` 发布固定资源版本；上传前先登录 GitHub CLI。已发布资产保持不变，导出内容变化时使用新的内容指纹标签。发布后将不可变清单写入 `backend/setup/vocabularies.json` 供后续应用构建选用。应用仍沿用 `v*` 标签发版。向用户提供两个 SQLite 资产的链接与[下载切换指南](../guides/vocabularies.md#下载与切换)。
 
 ## 一键处理
 
@@ -188,7 +189,7 @@ PMI(a, b) = log2(pair_count(a, b) × N / (post_count(a) × post_count(b)))
 
 `N` 是整条图片过滤后保留的唯一 post 数。被排除图片对词频和共现均无贡献。提高共现门槛只移除关系，标签、词频和保留关系的 PMI 含义保持一致。缺少关系表示该统计未保留，应用不知道其精确次数。
 
-成品数据库包含三张应用表，另有 SQLite 生成的索引统计：
+成品数据库包含三张核心统计表、两张由 `corpus/taxonomy.py` / 发行导出填充的可选内置分类表，另有 SQLite 生成的索引统计：
 
 | 表 | 字段 | 含义 |
 | --- | --- | --- |
@@ -203,6 +204,8 @@ PMI(a, b) = log2(pair_count(a, b) × N / (post_count(a) × post_count(b)))
 | | `post_count` | 总体数量 `N` |
 | | `status` | 成功导出后为 `ready` |
 | | `min_cooccurrence` | 本次导出的关系次数下限；应用据此设置最低可选门槛 |
+| `tag_types`（可选） | `id`、`name` | 内置分类槽位 ID（`category:subcategory`）与显示名称 |
+| `tag_type_members`（可选） | `type_id`、`tag_id` | 标签到分类槽位的复合映射（含 `tag_type_members_tag` 索引） |
 
 个人预设与当前词库选择保存在应用的独立个人数据库。原始记录、中间计数与进度留在成品之外。
 
@@ -235,10 +238,10 @@ python -m corpus.importer dev/datasets/danbooru-2026/raw dev/datasets/danbooru-2
 
 ## 验证与历史记录
 
-导入冒烟使用临时 Parquet 与 SQLite，覆盖去重、整条图片过滤、评级、门槛、PMI、配置和恢复：
+导入与便携导出冒烟测试（`test_importer.py`、`test_portable.py`、`test_editions.py`）使用临时 Parquet 与 SQLite：
 
 ```shell
-python -m unittest discover -s tests/corpus -p test_importer.py -v
+python -m unittest discover -s tests/corpus -v
 ```
 
 应用侧验证入口见[候选冒烟检查](../../../tests/backend/candidate/README.md)。

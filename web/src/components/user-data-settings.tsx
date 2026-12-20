@@ -73,10 +73,10 @@ export function UserDataSettings() {
       const likedCount = result.liked_imported.toLocaleString();
       const evidenceCount = result.preference_evidence.toLocaleString();
       const summary = result.categories?.liked_images && result.categories?.preferences
-        ? t('已导入 {liked} 张喜欢图片和 {evidence} 条偏好证据', { liked: likedCount, evidence: evidenceCount })
+        ? t('已导入 {liked} 张喜欢图片和 {evidence} 条偏好记录', { liked: likedCount, evidence: evidenceCount })
         : result.categories?.liked_images
           ? t('已导入 {liked} 张喜欢图片', { liked: likedCount })
-          : t('已导入 {evidence} 条偏好证据', { evidence: evidenceCount });
+          : t('已导入 {evidence} 条偏好记录', { evidence: evidenceCount });
       notifySuccess(summary, { id: 'user-data-import' });
       setTimeout(() => window.location.reload(), 700);
     } catch (failure) {

@@ -17,15 +17,15 @@ For a new or changed surface, record its purpose, primary action, save/effect sc
 
 | Surface | Design contracts to check | Representative browser evidence |
 | --- | --- | --- |
-| Roam, Single and Scroll | Current-image identity, motion continuity, waiting, pause/resume, anchor saves | `roam-playback`, `roam-scroll`, `anchor-suggestions`, `canvas-anchors` |
+| Roam, Single and Scroll | Current-image identity, motion continuity, waiting, pause/resume, regenerate without prefetch, anchor saves | `roam-playback`, `roam-scroll`, `pwa-roam`, `anchor-suggestions`, `canvas-anchors`, `tag-types` |
 | Generate | Applicable fields, retained drafts, batch submission versus completion, result viewing | `generation-sizes`, `natural-prompts`, `layout` |
-| Liked and recovery | Feedback versus selection, thumbnail/full-image roles, export scope, recovery and retained filters | `collection-appearance`, `thumbnails`, `liked-recovery` |
-| Prompts | Read-only library versus editable arrangement, search/IME, unsaved work, preview hierarchy | `natural-prompts`, `anchor-suggestions` |
+| Liked and recovery | Feedback versus selection, thumbnail/full-image roles, export scope, recovery and retained filters | `collection-appearance`, `thumbnails`, `liked-recovery`, `liked-roam-start`, `desktop-ergonomics` |
+| Prompts | Read-only library versus tag types and editable arrangement, search/IME, unsaved work, preview hierarchy | `natural-prompts`, `anchor-suggestions`, `tag-types`, `desktop-ergonomics` |
 | General settings | Immediate preferences, session-only network effects, next-launch startup drafts, update progress | `first-use`, `local-generation`, `updates` |
 | User data | Data location, archive transfer, preference review/reset, owned image cleanup | `user-data` |
 | API and canvas configuration | Selection/new drafts, test versus save, credentials, conditional fields, size-row editing | `llm-connections`, `canvas-pools`, `react-forms` |
 | History | Task paging, expanded details, current task status and cancellation scope | `smoke` |
-| Guidance and shared overlays | Real action progress, dismissal/resume, target access, focus, locale, safe area | `smoke`, `first-use`, `layout`, `request-id` |
+| Guidance and shared overlays | Real action progress, dismissal/resume, target access, focus, locale, safe area | `smoke`, `first-use`, `layout`, `request-id`, `desktop-ergonomics` |
 
 These names refer to `web/tests/browser/*.spec.mjs`; commands and further scenarios remain in [focused checks](../../testing.md). Screenshot review and interaction checks serve different purposes. Verify the states involved in the change rather than treating this table as a claim that every state was exercised in one audit.
 

@@ -102,7 +102,7 @@ export function GenerationForm() {
   <Disclosure id="rule-report" className="rule-report" hidden={!gen.report} title={t("抽取报告")}><pre id="rule-report-content">{JSON.stringify(gen.report, null, 2)}</pre></Disclosure>
 </fieldset>
 <div className="generation-field">
-  <Label htmlFor="positive"><span className="field-caption">{t(natural ? '正向标签' : '正向提示词')}{!natural && capabilities.cloud && !capabilities.negative_prompt && <HelpTip text={t("此生图 API 不支持负向提示词和图像种子；本次仅发送正向提示词，原输入保留。候选预设中的负向词仍需移除。")} />}</span></Label>
+  <Label htmlFor="positive"><span className="field-caption">{t(natural ? '正向标签' : '正向提示词')}{!natural && capabilities.cloud && !capabilities.negative_prompt && <HelpTip text={t("此生图 API 不支持负向提示词和图像种子；本次仅发送正向提示词，原输入保留。生成预设中的负向词仍需移除。")} />}</span></Label>
   <Textarea id="positive" {...genInput('positive')} rows={8} placeholder={t('描述你想看到的画面…')} required={rules.positiveRequired} />
 </div>
 <div id="negative-field" className="generation-field" hidden={!natural && capabilities.cloud && !capabilities.negative_prompt}>
@@ -122,7 +122,7 @@ export function GenerationForm() {
       <Input id="generation-count" {...genInput('count')} type="number" min="1" max="10" step="1" required />
     </div>
     <div className="generation-field">
-      <Label htmlFor="generation-repetitions"><span className="field-caption">{t('生成次数')}<HelpTip text={t('整批生成的轮数；每轮包含左侧设置的生成任务数。')} /></span></Label>
+      <Label htmlFor="generation-repetitions"><span className="field-caption">{t('生成次数')}<HelpTip text={t('整批生成的轮数；每轮按「每次数量」提交生成任务。')} /></span></Label>
       <Input id="generation-repetitions" {...genInput('repetitions')} type="number" min="1" max="10" step="1" required />
     </div>
   </div>

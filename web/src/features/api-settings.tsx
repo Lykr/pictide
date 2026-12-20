@@ -70,7 +70,7 @@ export function ApiSettings() {
 <Button id="recommended-workflow" type="button" className="self-start" variant="outline" hidden={cloud} disabled={settings.pending.template || settings.pending.workflow || settings.pending.saving} onClick={() => void api.useRecommendedWorkflow()}>{t('使用推荐 Anima 工作流')}</Button>
 <section id="default-workflow" hidden={cloud || custom}>
 <div className="settings-field">
-<div className="settings-field-heading"><Label htmlFor="default-checkpoint"><span className="field-caption">{t("模型")}<HelpTip text={t("从配置的 ComfyUI 读取模型，留空时自动选择第一个可用模型。")} /></span></Label><IconButton id="load-models" icon={RefreshCw} label={t("读取 API 模型")} size="icon-xs" onClick={api.loadModels} disabled={settings.pending.models} /></div>
+<div className="settings-field-heading"><Label htmlFor="default-checkpoint"><span className="field-caption">{t("模型")}<HelpTip text={t("从配置的 ComfyUI 读取模型，默认自动选择第一个可用模型。")} /></span></Label><IconButton id="load-models" icon={RefreshCw} label={t("读取 API 模型")} size="icon-xs" onClick={api.loadModels} disabled={settings.pending.models} /></div>
 <FormSelect id="default-checkpoint" {...apiSelect("checkpoint")} options={[{ value: "", label: t("自动选择第一个可用模型") }, ...settings.models.map((value: string) => ({ value, label: value }))]}><option value="">{t("自动选择第一个可用模型")}</option></FormSelect>
 </div>
 <IconButton id="edit-default-parameters" className="quiet border border-border" icon={SlidersHorizontal} label={t("节点参数")} tooltip={t("将默认工作流展开为自定义草稿，编辑采样、尺寸等节点参数")} onClick={api.editDefaultParameters} disabled={settings.pending.template} />
@@ -90,13 +90,13 @@ export function ApiSettings() {
 <div id="workflow-error" className={`validation${settings.workflowValid ? " valid" : ""}`} role="status">{settings.workflowMessage?.()}</div>
 <div className="form-grid workflow-bindings">
 <div className="binding-inputs">
-<div className="settings-field"><Label htmlFor="binding-positive">{t("正向提示词输入")}</Label><FormSelect id="binding-positive" {...apiSelect("positive")} options={[{ value: "", label: t("选择正向 text 输入") }, ...settings.textInputs]}><option value="">{t("先导入工作流")}</option></FormSelect></div>
-<div className="settings-field"><Label htmlFor="binding-negative">{t("负向提示词输入")}</Label><FormSelect id="binding-negative" {...apiSelect("negative")} options={[{ value: "", label: t("选择负向 text 输入") }, ...settings.textInputs]}><option value="">{t("选择负向 text 输入")}</option></FormSelect></div>
+<div className="settings-field"><Label htmlFor="binding-positive">{t("正向提示词输入")}</Label><FormSelect id="binding-positive" {...apiSelect("positive")} options={[{ value: "", label: t("选择正向文本输入") }, ...settings.textInputs]}><option value="">{t("先导入工作流")}</option></FormSelect></div>
+<div className="settings-field"><Label htmlFor="binding-negative">{t("负向提示词输入")}</Label><FormSelect id="binding-negative" {...apiSelect("negative")} options={[{ value: "", label: t("选择负向文本输入") }, ...settings.textInputs]}><option value="">{t("选择负向文本输入")}</option></FormSelect></div>
 <div className="settings-field"><Label htmlFor="binding-width">{t('宽度输入（可选）')}</Label><FormSelect id="binding-width" {...apiSelect('width')} options={[{value: '', label: t('不绑定')}, ...settings.seedInputs]} /></div>
 <div className="settings-field"><Label htmlFor="binding-height">{t('高度输入（可选）')}</Label><FormSelect id="binding-height" {...apiSelect('height')} options={[{value: '', label: t('不绑定')}, ...settings.seedInputs]} /></div>
 <div className="settings-field"><Label htmlFor="binding-seed">{t("图像种子输入（可选）")}</Label><FormSelect id="binding-seed" {...apiSelect("seed")} options={[{ value: "", label: t("不绑定") }, ...settings.seedInputs]}><option value="">{t("不绑定")}</option></FormSelect></div>
 </div>
-<div className="settings-field"><Label htmlFor="output-nodes"><span className="field-caption">{t("输出节点")}<HelpTip text={t("可多选；留空时使用生图 API 返回的图像输出。")} /></span></Label><WorkflowOutputs /></div>
+<div className="settings-field"><Label htmlFor="output-nodes"><span className="field-caption">{t("输出节点")}<HelpTip text={t("可多选；不选时使用 ComfyUI 返回的全部图像输出。")} /></span></Label><WorkflowOutputs /></div>
 </div>
 </fieldset>
 <div className="settings-field">

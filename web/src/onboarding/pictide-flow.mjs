@@ -158,7 +158,7 @@ export function presentProgress(progress, facts) {
   const show = (messages, targets, expectedRoute) => Object.assign(result, { messages, targets, expectedRoute });
   switch (progress.stepId) {
     case 'api-config':
-      return show([facts.apiDraftRevision !== c.initialDraftRevision ? '填好后，测试一下连接。' : '先连一个生图服务。'], ['api.form', 'api.test'], 'settings/backend');
+      return show([facts.apiDraftRevision !== c.initialDraftRevision ? '填好后，测试一下连接。' : '先连一个生图 API。'], ['api.form', 'api.test'], 'settings/backend');
     case 'api-save': return show(['连接成功，保存就好。'], ['api.save'], 'settings/backend');
     case 'api-ready':
       result.primary = button('回到漫游', 'back-to-roam');

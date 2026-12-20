@@ -161,3 +161,68 @@ class RoamPlaybackSettingsTests(unittest.IsolatedAsyncioTestCase):
         saved = await response.json()
         self.assertEqual((saved["recommendation_strength"], saved["strong_candidate_multiplier"]), ("standard", 3))
         self.assertEqual(self.app.storage.jobs(), [])
+
+    async def test_relaxation_settings_persist_validate_and_rotate_epoch_only_on_change(self):
+        initial = await (await self.client.get("/api/settings/roam")).json()
+        self.assertEqual(
+            (initial["relax_enabled"], initial["relax_min_anchors"], initial["relax_pool_target"], initial["max_tags_limit"]),
+            (True, 4, 60, 45),
+        )
+        base = await self.put({"prefetch_count": 0, "backend_id": "selected-backend", "preset_id": "selected-preset", "max_history_images": 25})
+        epoch_before = self.app.roam.get()["epoch"]
+        # Saving unchanged values preserves the epoch.
+        unchanged = await self.put({"relax_enabled": True, "relax_min_anchors": 4, "relax_pool_target": 60, "max_tags_limit": 45})
+        self.assertEqual(self.app.roam.get()["epoch"], epoch_before)
+        self.assertEqual((unchanged["relax_enabled"], unchanged["relax_min_anchors"], unchanged["relax_pool_target"], unchanged["max_tags_limit"]), (True, 4, 60, 45))
+
+        # Changing any relaxation option rotates epoch and invalidates prefetch.
+        changed = await self.put({"relax_enabled": False, "relax_min_anchors": 6, "relax_pool_target": 120, "max_tags_limit": 35})
+        self.assertNotEqual(self.app.roam.get()["epoch"], epoch_before)
+        self.assertEqual((changed["relax_enabled"], changed["relax_min_anchors"], changed["relax_pool_target"], changed["max_tags_limit"]), (False, 6, 120, 35))
+
+        # Full save preserves relaxation fields when omitted.
+        epoch_before_full = self.app.roam.get()["epoch"]
+        full = await self.put({"prefetch_count": 0, "max_history_images": 25})
+        self.assertEqual(self.app.roam.get()["epoch"], epoch_before_full)
+        self.assertEqual((full["relax_enabled"], full["relax_min_anchors"], full["relax_pool_target"], full["max_tags_limit"]), (False, 6, 120, 35))
+
+        # Validation rejects invalid types and out-of-range values.
+        for payload in (
+            {"relax_enabled": "yes"},
+            {"relax_enabled": 1},
+            {"relax_enabled": None},
+            *({"relax_min_anchors": value} for value in (1, 51, 2.5, True, None, "4")),
+            *({"relax_pool_target": value} for value in (9, 501, 60.5, False, None, "60")),
+            *({"max_tags_limit": value} for value in (-1, 1001, 45.5, True, None, "45")),
+        ):
+            response = await self.client.put("/api/settings/roam", json=payload)
+            self.assertEqual(response.status, 400, payload)
+
+        # Persists across restart.
+        await self.client.close()
+        await self.open_app()
+        reloaded = await (await self.client.get("/api/settings/roam")).json()
+        self.assertEqual((reloaded["relax_enabled"], reloaded["relax_min_anchors"], reloaded["relax_pool_target"], reloaded["max_tags_limit"]), (False, 6, 120, 35))
+        self.assertEqual(self.app.storage.jobs(), [])
+
+    def test_roam_relaxation_migration_adds_max_tags_limit_default(self):
+        import sqlite3
+        from backend.paths import DataPaths
+        from backend.store.roam_settings import RoamSettings
+        with tempfile.TemporaryDirectory() as directory:
+            paths = DataPaths(Path(directory))
+            paths.database.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(paths.database) as db:
+                db.execute(
+                    "CREATE TABLE roam_relaxation_settings ("
+                    "id INTEGER PRIMARY KEY CHECK(id=1), "
+                    "relax_enabled INTEGER NOT NULL, "
+                    "relax_min_anchors INTEGER NOT NULL, "
+                    "relax_pool_target INTEGER NOT NULL)"
+                )
+                db.execute("INSERT INTO roam_relaxation_settings VALUES(1, 0, 6, 100)")
+            migrated = RoamSettings(paths).get()
+            self.assertEqual(
+                (migrated["relax_enabled"], migrated["relax_min_anchors"], migrated["relax_pool_target"], migrated["max_tags_limit"]),
+                (False, 6, 100, 45),
+            )

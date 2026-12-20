@@ -4,7 +4,7 @@
 
 [数据目录与职责](../data-layout.md) · [调用和数据流](../architecture/flows.md)
 
-业务主库保存应用状态，个人预设库保存预设与词库选择，libraries 中的词库文件保存离线统计。这里记录当前归属和关联，不作为旧版本升级操作手册。
+业务主库保存应用状态，个人预设库保存预设、自定义标签类型与词库选择，libraries 中的词库文件保存离线统计（及可选的内置标签分类表）。这里记录当前归属和关联，不作为旧版本升级操作手册。
 
 ## 主库归属
 
@@ -12,8 +12,8 @@
 | --- | --- |
 | `backends` / `backend_revisions` | 当前配置入口与不可变历史快照 |
 | `jobs` / `generation_batches` | 独立任务、批次幂等和执行上下文 |
-| `artifacts` / `feedback` | 图片来源、隐藏/清理状态及 -1/1 反馈；撤回移除当前评价 |
-| `pending_image_deletions` | 本地图片和 JSON 的持久回收队列 |
+| `artifacts` / `feedback` | 图片来源、隐藏/清理状态、24 小时 `unliked_protected_until` 截止时间及 -1/1 反馈；撤回移除当前评价 |
+| `pending_image_deletions` | 本地图片、JSON 与单图缩略图缓存的持久回收队列 |
 | `roam_*` | 观看位置、预取归属、设置、锚点与暂停状态 |
 | `general_settings` | 主题、语言和切图动效 |
 | `canvas_pools` | 独立具名像素尺寸集合，由当前生图 API 引用 ID |
@@ -27,10 +27,13 @@ SQLite 在初始化时以 `CREATE TABLE IF NOT EXISTS` 增加漫游表，保留�
 
 | 表 | 数据 |
 | --- | --- |
-| `roam_jobs` | `job_id` 为主键并引用 `jobs`，另存 `epoch`、`candidate` JSON、`created_at`。候选 JSON 含 `candidate_id`、`preset_id`、`policy`、正负文本、`features` 和 `terms`；标签含来源、ID、当时文本/类目/方向及 `content_revision`。 |
-| `roam_settings` | 预取数量、历史上限、后端/预设、方式、喜欢范围、画幅池模式与 epoch。 |
+| `roam_jobs` | `job_id` 为主键并引用 `jobs`，另存 `epoch`、`candidate` JSON、`created_at` 与可空 `discarded_at`。候选 JSON 含 `candidate_id`、`preset_id`、`policy`、正负文本、`features` 和 `terms`；标签含来源、ID、当时文本/类目/方向及 `content_revision`。 |
+| `roam_settings` | 预取数量、历史上限、后端/预设、方式（仅 `'random'` / `'along'`；旧 `'stay'` 自动迁为 `'random'`）、喜欢范围、画幅池模式与 epoch。 |
+| `roam_display_settings` | 单行 `playback_style`（`single` / `scroll`）与 `scroll_speed`（`slow` / `normal` / `fast`）。 |
 | `roam_playback_settings` / `roam_candidate_settings` | 自动播放间隔与候选组合数量。 |
-| `roam_recommendation_settings` / `roam_anchor_settings` | 推荐力度/强力倍数及 pinned_positive/preset_base_positive、可空的 `pinned_canvas` JSON；初始化补充画幅字段，不使已有预取失效。 |
+| `roam_relaxation_settings` | 高锚点探索参数 `relax_enabled`、`relax_min_anchors`、`relax_pool_target` 与 `max_tags_limit`。 |
+| `roam_recommendation_settings` / `roam_anchor_settings` | 推荐力度/强力倍数及 `pinned_positive`、`excluded_positive`、`pinned_types`、`preset_base_positive`、可空的 `pinned_canvas` JSON；初始化补充新字段默认值，不使已有预取失效。 |
+| `roam_origins` / `roam_positions` / `roam_images`（视图） / `artifact_revision_offset` | 通过 `/api/roam/start` 从喜欢原图开始的引用，以及 `/api/roam/regenerate` 原位重新生成使用的漫游专属位置表 `roam_positions(job_id, roam_ts, roam_id)`；`roam_images` 视图合并 `roam_jobs` 原生漫游图与 `roam_origins` 引用，并暴露 `(roam_ts, roam_id, roam_sub)`，使重绘图排在原图之后且不改写真实的 `artifacts.created_at`；`artifact_revision_offset` 在隐藏原图重新可见时维持单调递增的列表修订号。 |
 | `roam_runs` | `epoch` 为主键，`error` 为该版本暂停原因；存在记录即为暂停。 |
 | `roam_view` | 单个本地用户的观看位置；`actor_id` 固定为 `local` 并为主键，`artifact_id` 可为空并引用 `artifacts`，`viewed_at` 是非负安全整数毫秒时间戳。仅严格较新的保存覆盖原值，防止请求乱序倒退。 |
 
@@ -55,7 +58,7 @@ SQLite 在初始化时以 `CREATE TABLE IF NOT EXISTS` 增加漫游表，保留�
 
 批次和全部任务在同一事务中写入，网络重试按原请求 ID 找回原批次；每个任务继续引用提交时的后端修订，产物仍通过 `artifacts.job_id` 关联任务。
 
-图片分区复用任务归属：存在 `roam_jobs` 关联的图片属于漫游，其余属于生成区。升级前的手动图片随查询自然归入生成区；不重写、搬移或删除已有图片与提示词 JSON，不改变反馈。喜欢跨来源保留图片，历史清理设置也同时适用于两类图片。
+图片分区复用任务归属与漫游引用：原生漫游图通过 `roam_jobs` 关联，可见漫游成员（`roam_images` 视图）同时包含 `roam_jobs` 与 `roam_origins`（通过 `/api/roam/start` 引入的喜欢原图），其余归属生成区。升级前的手动图片随查询自然归入生成区；不重写、搬移或删除已有图片与提示词 JSON，不改变反馈。喜欢跨来源保留图片，历史清理设置也同时适用于两类图片。
 
 ## 提示词准备
 
@@ -86,6 +89,7 @@ ChatGPT 注册独立保存在 `data/credentials/`：Windows 的 `chatgpt.dpapi` 
 | `recommendation_policy` | 按用户、特征版本保存稳定内容键索引、float64 完整精度矩阵与累计反馈向量、修订及有效证据数 |
 | `recommendation_events` | 喜欢/不喜欢/撤回状态变化的单调修订与实际生成组合快照；与反馈同事务写入 |
 | `recommendation_resets` | 用户重置修订、时间和反馈事件水位，隔离重置前的学习事件 |
+| `recommendation_learning_boundaries` | 导入时的事件下界，防止保留在导入偏好范围外的历史反馈被重新回放学习 |
 | `recommendation_reset_requests` | 重置请求的幂等结果，重试不会再次清除后来积累的偏好 |
 | `recommendation_evidence` | 每用户、特征版本、图片的最新已应用证据，包含撤回状态，防止重复或乱序累计 |
 
@@ -101,7 +105,7 @@ App 的单个后台学习任务处理未应用的反馈记录，启动及后续�
 
 词库 dataset.min_cooccurrence 记录加工时的关系次数下限，随导入、上传和发行导出保留；编排与候选生成以它作为最低共现次数下限。基础库为 10，当前精简库为 1000。
 
-`libraries/*.sqlite3` 中 tags 保存 `id,name,post_count`，correlations 保存无序标签对的 `pmi,count`，dataset 保存来源/状态。个人配置独立存放在 `db/candidate.sqlite3`：presets 保存可编辑预设，library_selection 保存当前词库文件名。上传仅导入统计表，个人预设始终沿用本地记录。没有重复保存显示名称或类别列；显示下划线原名，推荐/生图调用时转换为空格文本。
+`libraries/*.sqlite3` 中 `tags` 保存 `id,name,post_count`，`correlations` 保存无序标签对的 `pmi,count`，`dataset` 保存来源/状态，可选内置分类表 `tag_types(id,name)` 与 `tag_type_members(type_id,tag_id)`（含 `tag_type_members_tag` 索引）保存标签语义槽位映射。个人配置独立存放在 `db/candidate.sqlite3`：`presets` 保存可编辑预设，`library_selection` 保存当前词库文件名，`custom_tag_types(id,name,tags)` 保存自定义标签类型。上传会复制统计表及可选的 `tag_types`/`tag_type_members` 表，同时保留本地个人预设与自定义标签类型。没有重复保存显示名称或类别列；显示下划线原名，推荐/生图调用时转换为空格文本。
 
 离线处理支持整条图片过滤、标签排除、普通标签词频门槛和关系共现门槛。整条图片过滤决定 PMI 总体，移除单个标签保留该总体。默认值、参数、字段与统计口径统一见[数据处理](../corpus.md#统计与成品结构)。精简配置的关系下限为 1,000。缺记录表示统计未保留，具体次数未知。PMI 采用以 2 为底的对数。
 

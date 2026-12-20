@@ -12,7 +12,7 @@ import { RoamImmersiveLoading } from "./components/immersive-loading";
 import { RoamAnchors } from "./components/roam-anchors";
 import { RoamPlaybackButton, RoamOptions } from "./components/roam-playback";
 import { RoamScroll } from './components/roam-scroll';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Heart, Image, Keyboard, ListFilter, LoaderCircle, Maximize, Minimize, Settings, Compass, Sparkles, CircleSlash, ThumbsDown } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Heart, Image, Keyboard, ListFilter, LoaderCircle, Maximize, Minimize, RefreshCw, Settings, Compass, Sparkles, CircleSlash, ThumbsDown } from "lucide-react";
 import { IconButton } from "./components/actions";
 import { Card } from "./components/ui/card";
 import { Button } from "./components/ui/button";
@@ -185,7 +185,8 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
   }, [state.feedbackNotice]);
   const titles: Record<string, string> = { feed: '漫游', generate: '生成', liked: '喜欢', prompts: '提示词', settings: '设置' };
   const availabilityLabel = state.availability === 'pending' ? t('检查中') : state.availability === 'available' ? t('可用') : state.backends.length ? t('不可用') : t('未配置');
-  const privacyLabel = privacyBlur ? t("关闭毛玻璃，显示图片") : t("开启毛玻璃，模糊图片");
+  const privacyLabel = privacyBlur ? t("关闭毛玻璃 · 空格") : t("开启毛玻璃 · 空格");
+  const privacyTooltip = privacyBlur ? t("关闭毛玻璃 · 空格。刷新页面后默认开启。") : t("开启毛玻璃 · 空格。刷新页面后默认开启。");
   return <div ref={pageRef} className={`feed-page${privacyBlur ? " privacy-blurred" : ""}`}>
 {"\n  "}<header className="topbar">
 <a className="brand" href="/" aria-label={t("Pictide 图片漫游")}>
@@ -225,7 +226,7 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 </div>
 <div className="roam-heading-actions">
 <span id="liked-privacy-controls" hidden={state.view !== "liked"} ref={ref.likedPrivacy} />
-<span id="roam-options-controls" className="inline-flex items-center gap-1" hidden={state.view !== "feed"}><RoamPlaybackButton /><Toggle id="roam-privacy" ref={privacyRef} size="sm" className="size-8 p-0" pressed={privacyBlur} onPressedChange={setPrivacyBlur} aria-label={tr`${privacyLabel} · 空格`} aria-keyshortcuts="Space" aria-controls="image-card" data-tooltip={tr`${privacyLabel} · 空格。刷新页面后默认开启。`}>
+<span id="roam-options-controls" className="inline-flex items-center gap-1" hidden={state.view !== "feed"}><RoamPlaybackButton /><Toggle id="roam-privacy" ref={privacyRef} size="sm" className="size-8 p-0" pressed={privacyBlur} onPressedChange={setPrivacyBlur} aria-label={privacyLabel} aria-keyshortcuts="Space" aria-controls="image-card" data-tooltip={privacyTooltip}>
 {privacyBlur ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
 </Toggle><IconButton id="roam-immersive" icon={Maximize} label={t("进入沉浸模式")} aria-controls="image-card" onClick={() => emitSignal("roam-options-close")} ref={ref.immersiveEntry} disabled={!artifact} aria-pressed={!!state.immersive} /><RoamOptions buttonRef={ref.options} /></span>
 </div>
@@ -243,7 +244,7 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 <RoamImmersiveLoading />
 <div className="immersive-actions" role="toolbar" aria-label={t("沉浸模式设置")}>
 <RoamPlaybackButton immersive />
-<Toggle id="roam-immersive-privacy" ref={immersivePrivacyRef} size="sm" className="size-8 p-0" pressed={privacyBlur} onPressedChange={setPrivacyBlur} aria-label={tr`${privacyLabel} · 空格`} aria-keyshortcuts="Space" aria-controls="image-card" data-tooltip={tr`${privacyLabel} · 空格`}>
+<Toggle id="roam-immersive-privacy" ref={immersivePrivacyRef} size="sm" className="size-8 p-0" pressed={privacyBlur} onPressedChange={setPrivacyBlur} aria-label={privacyLabel} aria-keyshortcuts="Space" aria-controls="image-card" data-tooltip={privacyLabel}>
 {privacyBlur ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
 </Toggle>
 <IconButton id="roam-immersive-exit" icon={Minimize} label={t("退出沉浸模式")} ref={ref.immersiveExit} hidden={!state.immersive} />
@@ -263,11 +264,14 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 </div>
 </div>
 </div>
-<ImageToolbar ref={ref.toolbar} information={<ImageInfo />} trailing={anchorTrigger} navigation={<>
-<IconButton id="previous" icon={ArrowLeft} label={t("上一张较旧图片 · ←")} variant="ghost" type="button" disabled={state.gallery.previousDisabled} onClick={() => app.moveImage("older")} />
-<IconButton id="like" ref={targets["roam.like"]} icon={Heart} label={artifact?.feedback === 1 ? t("已喜欢，点击撤回") : t("喜欢 · ↑")} variant="ghost" type="button" className="feedback image-like" disabled={state.feedbackPending} aria-pressed={artifact?.feedback === 1} onClick={() => app.feedback(1)} />
-<IconButton id="dislike" icon={ThumbsDown} label={artifact?.feedback === -1 ? t("已不喜欢，点击撤回") : t("不喜欢 · ↓")} variant="ghost" type="button" className="feedback" disabled={state.feedbackPending} aria-pressed={artifact?.feedback === -1} onClick={() => app.feedback(-1)} />
-<IconButton id="next" ref={targets["roam.next"]} icon={ArrowRight} label={t("下一张较新图片 · →")} variant="ghost" type="button" disabled={state.gallery.nextDisabled} onClick={() => app.moveImage("newer")} />
+<ImageToolbar ref={ref.toolbar} information={<ImageInfo />} trailing={<>
+<IconButton id="roam-regenerate" icon={state.regenerating ? LoaderCircle : RefreshCw} className={state.regenerating ? "[&_svg]:animate-spin" : ""} label={state.regenerating ? t("正在基于当前提示词重新生成…") : t("基于当前提示词重新生成 · R")} variant="ghost" type="button" disabled={!artifact || state.regenerating || state.feedbackPending} aria-busy={!!state.regenerating} aria-keyshortcuts="R" onClick={() => void app.regenerateRoamImage()} />
+{anchorTrigger}
+</>} navigation={<>
+<IconButton id="previous" icon={ArrowLeft} label={t("上一张 · ←")} variant="ghost" type="button" disabled={state.gallery.previousDisabled} onClick={() => app.moveImage("older")} />
+<IconButton id="like" ref={targets["roam.like"]} icon={Heart} label={artifact?.feedback === 1 ? t("已喜欢，点击取消") : t("喜欢 · ↑")} variant="ghost" type="button" className="feedback image-like" disabled={state.feedbackPending} aria-pressed={artifact?.feedback === 1} onClick={() => app.feedback(1)} />
+<IconButton id="dislike" icon={ThumbsDown} label={artifact?.feedback === -1 ? t("已不喜欢，点击取消") : t("不喜欢 · ↓")} variant="ghost" type="button" className="feedback" disabled={state.feedbackPending} aria-pressed={artifact?.feedback === -1} onClick={() => app.feedback(-1)} />
+<IconButton id="next" ref={targets["roam.next"]} icon={ArrowRight} label={t("下一张 · →")} variant="ghost" type="button" disabled={state.gallery.nextDisabled} onClick={() => app.moveImage("newer")} />
 </>} />
 {anchorPanel}
 </Card>}</RoamAnchors>

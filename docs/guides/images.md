@@ -12,4 +12,4 @@ Generate, Liked and Recently unliked lists load lightweight previews; opening a 
 
 Blur is on by default, so you choose when to reveal images. Turn it off to browse normally; refreshing the page turns it back on.
 
-In the enlarged view, use the left and right arrow keys to browse, ↑ to like, and Space to toggle blur. For a quieter view, enter immersive mode to hide the controls; press Esc to leave it.
+In the enlarged view, use the left and right arrow keys (or swipe horizontally on touchscreens) to browse, ↑ to like, and Space to toggle blur. On desktop and ordinary browsers, enter immersive mode to hide the controls and press Esc to leave it. In an installed Home Screen app, the enlarged viewer opens full-bleed with auto-hiding floating controls that toggle when you tap the image (no separate immersive button).

@@ -66,6 +66,6 @@ export function RoamCanvas() {
       <Button variant="ghost" size="icon-sm" aria-label={t('固定当前')} disabled={!options || busy || !currentUsable} onClick={() => void save(current)} data-tooltip={current ? tr`固定当前图片的画幅：${current.replace('x', '×')}` : t('图片载入后可固定当前画幅')}>{busy ? <LoaderCircle className="size-4 animate-spin" aria-label={t('正在保存…')} /> : <Scan aria-hidden="true" />}</Button>
       <Button variant="ghost" size="icon-sm" aria-label={t('清除画幅固定')} data-tooltip={t('恢复漫游画幅设置')} disabled={!pinned || busy} onClick={() => void save('')}><X aria-hidden="true" /></Button>
     </div>
-    {(!supported || value && !usable(value)) && <p className="hint roam-canvas-note">{t(supported ? '当前生图 API 不支持所选像素尺寸。' : '当前生图 API 不支持像素画幅。')}</p>}
+    {(!supported || value && !usable(value)) && <p className="hint roam-canvas-note">{t(supported ? '当前生图 API 不支持所选像素尺寸。' : '当前生图 API 不支持自定义像素尺寸。')}</p>}
   </section>;
 }

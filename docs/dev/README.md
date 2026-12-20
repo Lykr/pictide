@@ -12,7 +12,7 @@ Prioritize changes that help people discover images they enjoy or guide explorat
 
 | Topic | Overview | Further reading |
 | --- | --- | --- |
-| Modules and calls | [Architecture and boundaries](architecture.md) | [Calls and data flow](architecture/flows.md), [Recommendation module](architecture/recommendation.md) |
+| Modules and calls | [Architecture and boundaries](architecture.md) | [Calls and data flow](architecture/flows.md), [Recommendation module](architecture/recommendation.md), [Manual application updates](architecture/updates.md) |
 | HTTP API | [API index and conventions](api.md) | Follow the endpoint references by operation |
 | Data | [Layout and responsibilities](data-layout.md) | [SQLite storage reference](reference/storage.md), [Project cleanup](cleanup.md) |
 

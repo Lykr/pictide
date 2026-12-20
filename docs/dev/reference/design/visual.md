@@ -32,6 +32,7 @@ Use [semantic theme tokens](https://ui.shadcn.com/docs/theming); source code own
 | `destructive` | Errors and destructive actions |
 | `success` / `warning` | Success and warning states |
 | `favorite` / `favorite-surface` | Personal likes, their controls, and attached image markers |
+| `immersive-surface` / `glass-*` | Translucent surfaces (`glass-surface`, `glass-surface-strong`, `glass-border`, `glass-highlight`, `glass-shadow`, `glass-active`) for standalone PWA views, immersive toolbars, and popovers |
 
 Pair status colors with text or icons. Shared state styles distinguish success, waiting, error, disabled, and selected states. Page CSS reuses these tokens.
 

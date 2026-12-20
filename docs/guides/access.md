@@ -24,6 +24,8 @@ All devices share images, settings, and preferences, and can generate and delete
 
 Open the LAN address in Safari, then choose Share → Add to Home Screen → Add. Leave “Open as Web App” enabled if shown. The Home Screen icon opens Pictide in its own window.
 
+In the standalone Home Screen app, Pictide uses a full-bleed Liquid Glass shell: topbars and page titles are hidden to maximize viewport area, and non-Roam bottom navigation hides while scrolling down. In Roam and the enlarged viewer, controls auto-hide and toggle when you tap the image (no separate immersive button). Roam also enables vertical swipe (up for Like, down for Dislike) alongside horizontal navigation, and Generate switches between creation and results with top tabs.
+
 The app still needs a connection to the computer running Pictide. If the computer's IP changes, add it again using the new address.
 
 After an interface update, fully close Pictide in the iOS app switcher and reopen it from the Home Screen. Regular updates do not require reinstallation. To update an installation-time icon or window mode, remove the old shortcut and add it again.

@@ -8,7 +8,7 @@
 
 These steps apply to the `.app` package in v0.5.0 and later.
 
-Extract the ZIP matching your Mac's chip (Apple Silicon or Intel), drag `Pictide.app` into Applications, and open it. A small preparation window shows the first [recommendation dependency download](../getting-started.md#recommendation-dependency-preparation). Your browser opens when ready. Next, [connect an image service](../getting-started.md) and start roaming.
+Extract the ZIP matching your Mac's chip (Apple Silicon or Intel), drag `Pictide.app` into Applications, and open it. A small preparation window shows the first [vocabulary](../getting-started.md#vocabulary-preparation) and [recommendation dependency downloads](../getting-started.md#recommendation-dependency-preparation). Your browser opens when ready. Next, [connect an image service](../getting-started.md) and start roaming.
 
 If preparation fails, choose **Try again** to continue with the files already downloaded. **View logs** opens `logs/pictide.log` in your data folder; an early startup failure uses its temporary capture if the application log is unavailable.
 

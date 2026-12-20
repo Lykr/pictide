@@ -77,13 +77,17 @@ flowchart TD
 
 反馈与待学习记录同事务保存后立即返回。App 的单个后台学习任务处理持久记录；评分只使用已完成的偏好状态，不等待本次反馈学习。模型不可用时保留反馈供后续处理，已有预取不会因为一次新反馈失效。
 
+持久策略仍是 float64 精度矩阵 `A` 与奖励向量 `b`，SQLite 不保存分解因子或均值。每个推荐服务只在内存中保留当前后验的 Cholesky 因子 `L` 与均值，供标准、强力和偏好检查共用。缓存标识包含用户、特征/策略版本、重置状态与策略修订；Store 的 `policy_stamp` 在单条语句中原子读取重置元数据与策略修订，不拉取大缓冲区。缓存命中无需读取策略缓冲区、分解或求解；每次已提交策略变更必须推进修订，重置使用独立修订防止复用重置前缓存。
+
+缓存未命中时读取并校验一致快照后缓存其分解与均值。标准模式仍为每次种子重新采样；未见过的新候选标签使用独立单位先验，不扩展或重分解已学矩阵。反馈更新可变 `A/b` 缓冲区，校验并分解新状态后，仅在 CAS 提交成功时发布新因子与均值。重启后丢弃缓存并按需重建。
+
 图片信息中的偏好评分复用确定性原始分缓存，手动刷新才重算已有缓存；界面的 0–100 是历史范围相对刻度，不是喜欢概率。详见[评分接口](../reference/api/images.md#喜欢筛选与图片偏好评分)和[缓存设计记录](../issues/image-score-cache.md)。
 
 ## 推荐依赖准备
 
 推荐依赖 [MiniLM](https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx) 负责文本向量编码，使用离线 FastEmbed 格式的 ONNX 文件。`backend/recommendation/model.json` 统一定义固定来源版本、五个必需文件、字节数与 SHA-256。`backend/recommendation/resources.py` 将文件准备并校验到所选数据目录的 `models/minilm/`，支持断点续传；已有无效文件在成功替换前保留备份。
 
-源码与便携启动共用 `backend/application.py` 的 `PictideApplication.prepare_startup()`：先初始化随包词库，再准备模型。准备成功后，Host 才创建 HTTP 服务并打开页面。下载或校验失败则终止启动；重启后利用保留的 `.part` 文件重试。有效本地文件支持离线启动。用户步骤见[启动与离线模型准备](../../guides/getting-started.md#推荐依赖准备)，边界变化见[启动前准备设计](../issues/minilm-startup-download.md)。
+源码与便携启动共用 `backend/application.py` 的 `PictideApplication.prepare_startup()`：先准备词库（复用有效的本地词库或从 `backend/setup/vocabularies.json` 固定版本下载），再准备模型。准备成功后，Host 才创建 HTTP 服务并打开页面。下载或校验失败则终止启动；重启后利用保留的 `.part` 文件重试。有效本地文件支持离线启动。用户步骤见[启动与离线模型准备](../../guides/getting-started.md#推荐依赖准备)，边界变化见[启动前准备设计](../issues/minilm-startup-download.md)。
 
 便携构建携带固定清单与 CPU 推理依赖（FastEmbed、ONNX Runtime、tokenizers），不下载或打包模型权重。编码器继续只读本地模型；运行中的编码器可用状态通过 bootstrap 的 `recommendation` 和漫游响应报告。Python 3.12 已完成验证，较旧 Python 的兼容依赖由安装器选择。
 
@@ -91,4 +95,5 @@ flowchart TD
 
 - [第一版算法与内部契约](../issues/recommendation-v1.md)
 - [后台学习的确认设计](../issues/feedback-background-learning.md)
-- [用户偏好查看、导出和重置接口](../reference/api/preferences.md)
+- [用户偏好查看与重置接口](../reference/api/preferences.md)
+- [用户数据导出与导入接口](../reference/api/user-data.md)

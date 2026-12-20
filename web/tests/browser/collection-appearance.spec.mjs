@@ -68,7 +68,7 @@ for (const width of [1365, 390]) for (const theme of ['light', 'dark']) {
     await page.locator('#liked-privacy-controls').getByRole('button', { name: '退出选择', exact: true }).click();
     await card.locator('.generated-image-button').click();
     const viewer = page.locator('.generated-viewer');
-    expect(await viewer.getByRole('button', { name: '撤回喜欢', exact: true }).evaluate(element => getComputedStyle(element).color)).toBe(likedColor);
+    expect(await viewer.getByRole('button', { name: '取消喜欢', exact: true }).evaluate(element => getComputedStyle(element).color)).toBe(likedColor);
     await viewer.getByRole('button', { name: '开启毛玻璃 · 空格', exact: true }).click();
     const blurSurface = await viewer.getByRole('button', { name: '关闭毛玻璃 · 空格', exact: true }).evaluate(element => getComputedStyle(element).backgroundColor);
     await viewer.getByRole('button', { name: '关闭图片', exact: true }).click();

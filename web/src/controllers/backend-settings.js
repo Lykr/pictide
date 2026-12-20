@@ -241,7 +241,8 @@ export function createBackendSettings({ state, api, checkBackendAvailability, sh
     if (!negative) throw new Error(t('请选择负向提示词输入，以便准确记录本次实际使用的提示词。'));
     if (bindingValue(positive) === bindingValue(negative)) throw new Error(t('正向和负向提示词不能绑定同一个输入。'));
     const width = parseBinding(draft.width), height = parseBinding(draft.height);
-    if (!!width !== !!height || payload.canvas_pool_id && !width) throw new Error(t('使用画幅池时，请同时绑定宽度和高度输入。'));
+    if (!!width !== !!height) throw new Error(t('请同时绑定宽度和高度输入。'));
+    if (payload.canvas_pool_id && !width) throw new Error(t('使用画幅池时，请同时绑定宽度和高度输入。'));
     const custom = { ...payload, workflow, bindings: { positive, negative, seed, ...(width && height ? {width, height} : {}) }, output_nodes: draft.outputs };
     return saveWorkflow ? { ...custom, ...workflowSaveFields(custom, draft.workflowName, state.workflowId ? { id: state.workflowId, revision: state.workflowRevision } : null) } : custom;
   }

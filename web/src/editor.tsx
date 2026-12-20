@@ -309,10 +309,17 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
     setPreset(next); setBlockedText(next.document.blocked_keywords.join("\n"));
     setSaved(""); setResult(null); setSuccess(false); setLoaded(true); setTab("settings");
   };
+  const fieldLabels: Record<string, string> = {
+    min_tags: "标签数量下限",
+    max_tags: "标签数量上限",
+    pmi_threshold: "PMI 阈值",
+    min_cooccurrence: "最低共现次数",
+    change_budget: "连续变化预算",
+  };
   const validate = (preset: Preset) => {
     if (!preset.name.trim()) throw new Error(t("请输入预设名称。"));
     for (const [key, value] of Object.entries(preset.document)) {
-      if (typeof value === "number" && !Number.isFinite(value)) throw new Error(tr`${key} 需要有效数值。`);
+      if (typeof value === "number" && !Number.isFinite(value)) throw new Error(tr`${t(fieldLabels[key] ?? key)} 需要有效数值。`);
     }
     if ([...preset.document.base_positive, ...preset.document.base_negative].some(text => !text.trim())) throw new Error(t("固定提示词不能为空，请填写或移除空项。"));
     if (!Number.isInteger(preset.document.min_tags) || preset.document.min_tags < 1) throw new Error(t("标签数量下限须为至少 1 的整数。"));
@@ -334,7 +341,7 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
     } catch (error) { setNotice(message(error)); } finally { setOperation(''); }
   };
   const remove = async () => {
-    if (!preset.id || !(await confirmAction(tr`删除预设“${preset.name}”？此操作无法撤销。`))) return;
+    if (!preset.id || !(await confirmAction(tr`删除预设「${preset.name}」？此操作无法撤销。`))) return;
     setOperation('remove'); setNotice("");
     try {
       await api(`/api/candidate/presets/${encodeURIComponent(preset.id)}`, { method: "DELETE", body: "{}" });
@@ -390,7 +397,7 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
           <Input className="cooc-library-search" aria-label={t("搜索词库标签")} placeholder={t("搜索标签")} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
         </div>
         {libraryAction === "select" && <p className="text-xs text-muted-foreground" role="status">{t("正在切换词库…")}</p>}
-        <div className="cooc-tags" aria-busy={tagLoading}>{tagLoading ? <div className="cooc-empty" role="status"><LoaderCircle className="size-4 animate-spin" />{t("加载中")}</div> : tags.tags.length ? tags.tags.map(tag => <div className="cooc-tag" key={tag.id}><span className="min-w-0 break-words" data-tooltip={["general", "sensitive", "questionable", "explicit"].includes(tag.name) ? t("图片评级标签，可添加为固定正向词以参与共现筛选。") : undefined}>{tag.name}</span><span className="cooc-frequency" data-tooltip={t("数据集中包含此标签的图片数量")}>{tag.post_count.toLocaleString(locale())}</span></div>) : <p className="cooc-empty">{query ? t("没有匹配标签") : t("上传或选择词库，开始浏览标签。")}</p>}</div>
+        <div className="cooc-tags" aria-busy={tagLoading}>{tagLoading ? <div className="cooc-empty" role="status"><LoaderCircle className="size-4 animate-spin" />{t("加载中…")}</div> : tags.tags.length ? tags.tags.map(tag => <div className="cooc-tag" key={tag.id}><span className="min-w-0 break-words" data-tooltip={["general", "sensitive", "questionable", "explicit"].includes(tag.name) ? t("图片评级标签，可添加为固定正向词以参与共现筛选。") : undefined}>{tag.name}</span><span className="cooc-frequency" data-tooltip={t("数据集中包含此标签的图片数量")}>{tag.post_count.toLocaleString(locale())}</span></div>) : <p className="cooc-empty">{query ? t("没有匹配标签") : t("上传或选择词库，开始浏览标签。")}</p>}</div>
         <PageControls label={t("词库")} page={page} totalPages={pages} loading={tagLoading} onPageChange={setPage} />
       </section> : <>
         <section className="cooc-preset" aria-labelledby="cooc-preset-heading">
@@ -426,7 +433,7 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
               {numberField("min_cooccurrence", t("最低共现次数"), tr`每对标签须共同出现至少此次数，并且关系已收录于当前词库。当前词库下限为 ${minCooccurrence} 次。`, minCooccurrence, Number.MAX_SAFE_INTEGER)}
               {numberField("change_budget", t("连续变化预算"), t("限制连续序列和顺流漫游每帧的标签增删数，替换计 2 次。固定词保留；无合法变化时保持上一帧，预算 0 不变。"), 0, 1000)}
             </div>
-            <Field id="cooc-blocked-keywords" label={t("屏蔽关键词")} help={t("跳过包含关键词的新抽取标签。固定正负词与停泊保持的提示词不重新过滤。")}>
+            <Field id="cooc-blocked-keywords" label={t("屏蔽关键词")} help={t("跳过包含关键词的新抽取标签。固定正负词，以及顺流和重新生成保留的标签不重新过滤。")}>
               <Textarea id="cooc-blocked-keywords" aria-label={t("屏蔽关键词")} data-tooltip={t("每行一个关键词；忽略大小写，空格与下划线等价。")} placeholder={t("每行一个关键词，例如：\nhair\nblack socks")} rows={3} disabled={busy} value={blockedText} onChange={event => {
                 const text = event.target.value;
                 setBlockedText(text);
@@ -449,8 +456,8 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
           <Field id="cooc-preview-backend" label={t("生图 API")}><FormSelect id="cooc-preview-backend" aria-label={t("预览生图 API")} value={previewBackend} disabled={busy} onValueChange={value => { setPreviewBackend(value); setResult(null); }} options={[{ value: "", label: t("仅预览标签") }, ...appState.backends.map((item: any) => ({ value: item.id, label: item.name }))]} /></Field>
           <Collapsible className="cooc-preview-options">
             <div className="cooc-preview-toolbar">
-              <Field id="cooc-preview-mode" label={t("生成模式")}>
-                <Choice id="cooc-preview-mode" label={t("预览生成模式")} value={mode} onChange={value => setMode(value as Mode)} options={[{ value: "random_each_run", text: t("每次随机") }, { value: "fixed_seed", text: t("固定种子") }, { value: "sequence", text: t("连续序列") }]} disabled={busy} />
+              <Field id="cooc-preview-mode" label={t("抽取模式")}>
+                <Choice id="cooc-preview-mode" label={t("预览抽取模式")} value={mode} onChange={value => setMode(value as Mode)} options={[{ value: "random_each_run", text: t("每次随机") }, { value: "fixed_seed", text: t("固定提示词种子") }, { value: "sequence", text: t("连续序列") }]} disabled={busy} />
               </Field>
               <div className="cooc-preview-actions">
                 <CollapsibleTrigger asChild><Button variant="ghost" size="sm"><Settings2 />{t("搜索设置")}</Button></CollapsibleTrigger>
@@ -481,7 +488,7 @@ export function EditorWorkspace({ visible = true }: { visible?: boolean }) {
             <PreviewPrompts asTags={!!result.rendered} key={result.candidate_id} terms={result.selected_tags} positive={result.positive} negative={result.negative} />
             <NaturalPrompt prompt={result.rendered} />
             <Collapsible className="cooc-preview-report">
-              <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="group"><ChevronRight className="size-4 transition-transform group-data-[state=open]:rotate-90" />{t("生成报告")}</Button></CollapsibleTrigger>
+              <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="group"><ChevronRight className="size-4 transition-transform group-data-[state=open]:rotate-90" />{t("抽取报告")}</Button></CollapsibleTrigger>
               <CollapsibleContent><pre className="cooc-report">{JSON.stringify({ selected_tags: result.selected_tags, sequence: result.sequence, ...result.report }, null, 2)}</pre></CollapsibleContent>
             </Collapsible>
           </section> : <p className="cooc-empty">{t("预览当前预设，不生成图片。")}</p>}

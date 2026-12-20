@@ -9,7 +9,6 @@
   "继续上次的漫游引导？": "Pick up where we left off?",
   "继续引导": "Continue tour",
   "结束引导": "End tour",
-  "先连一个生图服务。": "First, connect an image service.",
   "填好后，测试一下连接。": "Ready? Test the connection.",
   "连接成功，保存就好。": "Connected! Save it to continue.",
   "回到漫游": "Back to Roam",
@@ -38,5 +37,6 @@
   "点过喜欢的图片，会收在这里。": "The images you like will be saved here.",
   "接下来，按你的心意漫游吧。": "Now, let your curiosity lead the way.",
   "回到当前步骤，继续一起探索。": "Return to this step to keep exploring together.",
-  "回到当前步骤": "Return to this step"
+  "回到当前步骤": "Return to this step",
+  "先连一个生图 API。": "First, connect an image API."
 }

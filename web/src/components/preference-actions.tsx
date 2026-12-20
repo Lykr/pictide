@@ -50,7 +50,7 @@ export function PreferenceActions() {
   const [error, setError] = useState("");
   const errorRetry = useRef<() => void>(() => {});
   useErrorNotice(t(messageKey(error)), { id: "preferences", retry: () => errorRetry.current() });
-  useErrorNotice(result && !result.available ? result.error || t("推荐依赖暂不可用，仍可重置偏好。") : "", { id: "preferences-unavailable", visible: viewOpen });
+  useErrorNotice(result && !result.available ? t(messageKey(result.error)) || t("推荐依赖暂不可用，仍可重置偏好。") : "", { id: "preferences-unavailable", visible: viewOpen });
   const generation = useRef(0);
   const readAbort = useRef<AbortController | null>(null);
   // Keep the same id after an uncertain response, including closing/reopening.

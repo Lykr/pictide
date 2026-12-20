@@ -68,7 +68,7 @@ export function createGenerationController({ state, api, getRoamSettings, render
   }
 
   function presentRulePrompts(result, counters, current) {
-    if (typeof result.positive !== 'string' || typeof result.negative !== 'string') throw new Error(t("候选服务没有返回完整的正负提示词。"));
+    if (typeof result.positive !== 'string' || typeof result.negative !== 'string') throw new Error(t("提示词抽取未返回完整的正负提示词。"));
     model.data.rendered = result.rendered || null;
     draft.positive = result.positive; draft.negative = result.negative;
     draft.ruleSeed = String(counters.seed); draft.step = String(counters.step);
@@ -101,14 +101,14 @@ export function createGenerationController({ state, api, getRoamSettings, render
       const natural = backend?.prompt_type === "natural_language";
       if (natural) generateFeedback.show("pending", t("正在准备提示词…"));
       const seed = !capabilities.seed ? -1 : Number(draft.seed);
-      if (capabilities.seed && (!draft.seed.trim() || !Number.isSafeInteger(seed) || seed < -1)) throw new Error(t("种子须为 -1 或非负安全整数。"));
+      if (capabilities.seed && (!draft.seed.trim() || !Number.isSafeInteger(seed) || seed < -1)) throw new Error(t("图像种子须为 -1 或非负整数。"));
       const count = generationCount(draft.count);
       const repetitions = generationRepetitions(draft.repetitions);
       const automatic = draft.source === 'rules' && draft.automatic;
       const rule = automatic ? readRuleGeneration() : null;
       const fromRules = draft.source === 'rules' && !!model.data.report;
       const negative = !natural && capabilities.cloud && !capabilities.negative_prompt && !fromRules ? '' : draft.negative;
-      if (!natural && !automatic && capabilities.cloud && negative.trim()) throw new Error(t('此生图 API 不支持负向提示词，请在候选预设中移除负向词，或改用手动正向提示词。'));
+      if (!natural && !automatic && capabilities.cloud && negative.trim()) throw new Error(t('此生图 API 不支持负向提示词，请在生成预设中移除负向词，或改用手动正向提示词。'));
       const payload = { backend_id: draft.backendId, positive: draft.positive, negative, seed, count, repetitions,
         ...generationSizeFields(draft.canvasSize, backend),
         ...(!automatic && natural && model.data.rendered ? { preparation_id: model.data.rendered.preparation_id } : {}),
@@ -138,7 +138,7 @@ export function createGenerationController({ state, api, getRoamSettings, render
       const uncertain = operation && !(error.status >= 400 && error.status < 500);
       if (operation && !uncertain) uncertainRequests.delete(operation.key);
       generateFeedback.show(uncertain ? 'warning' : 'error', uncertain ? t("结果待确认 · 重试") : t("提交失败 · 重试"),
-        uncertain ? tr`提交结果尚未确认：${error.message}。相同内容再次点击生成会复用请求 ID，避免重复任务；修改内容则提交新任务。` : error.message);
+        uncertain ? tr`提交结果尚未确认：${error.message}。保持内容不变重试不会重复创建任务；修改内容后会提交新任务。` : error.message);
     }
     finally { setComposeBusy(false); }
   }
@@ -148,7 +148,7 @@ export function createGenerationController({ state, api, getRoamSettings, render
     try {
       const result = await api('/api/jobs/cancel-pending', { method: 'POST', body: '{}' });
       cancelPendingFeedback.show('success', result.cancelled_count ? tr`已取消 ${result.cancelled_count} 个` : t("暂无待取消任务"),
-        tr`已取消 ${result.cancelled_count} 个待执行的生成任务；已开始的任务和漫游预取保持不变。`);
+        result.cancelled_count ? tr`已取消 ${result.cancelled_count} 个待执行的生成任务；已开始的任务和漫游预取保持不变。` : undefined);
       await refresh(true);
     } catch (error) { cancelPendingFeedback.show('error', t("取消失败 · 重试"), error.message); }
     finally { setComposeBusy(false); }

@@ -74,7 +74,7 @@ export function LikedTagFilter({ visible, revision, disabled = false, sort = "la
             <IconButton icon={byCount ? ArrowDownWideNarrow : ArrowDownAZ} label={byCount ? t("图片数量降序，同数量按字典序；点击切换字典序") : t("字典序升序；点击切换图片数量排序")} aria-pressed={byCount} onClick={() => { setByCount(value => !value); setShown(TAG_BATCH_SIZE); }} />
           </div>
           <CommandList aria-label={t("可筛选标签")}>
-            {loading ? <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground" role="status"><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />{t("读取中")}</div>
+            {loading ? <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground" role="status"><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />{t("加载中…")}</div>
               : <><CommandEmpty>{query.trim() ? t("没有匹配标签") : t("喜欢图片暂无标签")}</CommandEmpty>
                 <CommandGroup>{visibleChoices.map(tag => <CommandItem key={tag.text} value={tag.text} data-checked={selected.includes(tag.text)} onSelect={() => toggle(tag.text)}>
                   <Checkbox checked={selected.includes(tag.text)} tabIndex={-1} aria-hidden="true" className="pointer-events-none" />

@@ -4,12 +4,12 @@
 
 [Test groups](../../../docs/dev/testing.md) · [Corpus tools](../../../docs/dev/corpus.md#verification-and-historical-records)
 
-The focused candidate cases cover general/rating and frequency filtering, PMI and support thresholds, bounded continuous changes, and offline import. They use temporary SQLite databases and neutral tags; integration uses a simulated image service rather than real GPU work.
+The focused candidate cases cover general/rating and frequency filtering, PMI and support thresholds, bounded continuous changes, offline import, library management (`test_candidate_libraries.py`), read queries (`test_candidate_read_queries.py`), blocked keywords (`test_blocked_keywords_http.py`), tag types (`test_tag_types.py`), and high-anchor quorum relaxation (`test_high_anchor_richness.py`). They use temporary SQLite databases and neutral tags; integration uses a simulated image service rather than real GPU work.
 
-From the repository root, run the relevant file:
+From the repository root, run the relevant module:
 
 ```shell
-python -m unittest discover -s tests/backend/candidate -p test_cooccurrence.py -v
+python -m unittest tests.backend.candidate.test_cooccurrence -v
 python -m unittest tests.backend.candidate.test_cooccurrence_integration -v
 ```
 

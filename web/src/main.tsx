@@ -12,7 +12,7 @@ import { GuideLayer } from "./components/onboarding/guide-layer";
 import { NotificationLayer } from "./components/notifications";
 
 let themeError = "";
-try { await loadTheme(); } catch (error) { themeError = tr`主题读取失败：${error instanceof Error ? error.message : String(error)}`; }
+try { await loadTheme(); } catch (error) { themeError = tr`通用设置读取失败：${error instanceof Error ? error.message : String(error)}`; }
 
 const mount = document.getElementById("root");
 if (!mount) throw new Error("Missing Pictide application mount.");

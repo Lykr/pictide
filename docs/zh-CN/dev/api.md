@@ -9,23 +9,24 @@ Pictide 当前已实现的 HTTP API 统一入口。先阅读通用约定，再�
 | 要做什么 | 接口详情 |
 | --- | --- |
 | 初始化页面、订阅状态变化 | [初始化与实时事件](reference/api/events.md) |
-| 修改语言、主题、清理期限 | [通用与历史设置](reference/api/settings.md) |
-| 配置自然语言提示词使用的文本服务 | [提示词 LLM API](reference/api/settings.md#提示词-llm-api) |
-| 配置漫游、保存观看位置、补足预取 | [漫游](reference/api/roam.md) |
+| 修改语言、主题、清理期限、局域网访问与本地 ComfyUI 启停 | [通用、网络与本地生成设置](reference/api/settings.md) |
+| 配置自然语言提示词使用的具名文本服务 | [提示词 LLM API](reference/api/settings.md#提示词-llm-api) |
+| 配置漫游、保存观看位置、补足预取与重新生成 | [漫游](reference/api/roam.md) |
 | 接入生图后端、检查连接、管理工作流和画幅池 | [生图后端与工作流](reference/api/backends.md) |
 | 创建、分页查看和取消任务 | [生成任务](reference/api/jobs.md) |
 | 查询图片、反馈、清理、偏好评分与排序 | [图片、反馈与评分](reference/api/images.md) |
-| 查看、导出和重置偏好 | [用户偏好](reference/api/preferences.md) |
+| 查看和重置偏好 | [用户偏好](reference/api/preferences.md) |
 | 导出和导入喜欢图片、反馈与学习偏好 | [用户数据](reference/api/user-data.md) |
-| 搜索词库、保存预设、生成和预览相关性 | [候选词库与预设](reference/api/candidate.md) |
+| 搜索词库、管理标签类型、保存预设、生成和预览相关性 | [候选词库与预设](reference/api/candidate.md) |
+| 检查、下载与安装手动应用更新 | [手动应用更新](architecture/updates.md) |
 
 ## 通用约定
 
-- 默认地址：`http://127.0.0.1:8189`；以下路径均相对此地址。局域网启动方式见[项目 README](../guides/access.md#局域网访问)。当前没有账号认证，数据和偏好共用本地用户 `local`。
-- 除图片、下载和 SSE 外，响应为 JSON。成功通常返回 `200`；提交任务为 `202`，单独新建工作流为 `201`。
-- 词库上传 `POST /api/candidate/library` 使用 multipart/form-data，用户数据导入使用 `application/zip`；其余非 GET/HEAD 的 `/api/` 请求，包括 DELETE，必须携带 `Content-Type: application/json`；无参数时发送 `{}`。JSON 请求体须为对象，不允许重复字段或 NaN/Infinity。通常上限 8 MiB，候选请求 1,100,000 字节，重置偏好请求 2,048 字节。用户数据导入压缩后最多 4 GiB，且只允许本机访问。
+- 默认地址：`http://127.0.0.1:8189`；以下路径均相对此地址。局域网启动方式见[访问指南](../guides/access.md#局域网访问)。当前没有账号认证，数据和偏好共用本地用户 `local`。
+- 除图片、下载和 SSE 外，响应为 JSON。成功通常返回 `200`；提交任务为 `202`，单独新建工作流或上传词库返回 `201`。
+- 词库上传 `POST /api/candidate/library` 使用 multipart/form-data（最多 2 GiB），用户数据导入使用 `application/zip`；其余非 GET/HEAD 的 `/api/` 请求，包括 DELETE，必须携带 `Content-Type: application/json`；无参数时发送 `{}`。JSON 请求体须为对象，不允许重复字段或 NaN/Infinity。通常上限 8 MiB，候选请求 1,100,000 字节，`/api/candidate/tag-types*` 为 256,000 字节，重置偏好请求 2,048 字节。用户数据导入压缩后最多 4 GiB，且只允许本机访问。
 - 修改请求的 `Origin` 若存在须与访问地址同源，`Sec-Fetch-Site: cross-site` 被拒绝；Host 限制为本机地址或局域网入口允许的本机内网 IP。未开放通用跨域调用。
-- API 响应使用 `Cache-Control: no-store`。这不表示图片偏好评分每次重新计算，评分另有持久缓存。
+- API 响应默认使用 `Cache-Control: no-store`。图片缩略图明确允许私有缓存并重新验证（详见[图片读取](reference/api/images.md)）。这不表示图片偏好评分每次重新计算，评分另有持久缓存。
 - 时间通常为 ISO 8601 UTC 字符串；观看位置 `viewed_at` 是毫秒整数。安全整数上限为 `9007199254740991`。
 - `{id}` 代表对应资源 ID。列表中的 ID 应作为不透明标识使用，调用方不依赖其生成规则。
 
@@ -41,7 +42,8 @@ Pictide 当前已实现的 HTTP API 统一入口。先阅读通用约定，再�
 | 409 | 修订号、重复请求内容或名称冲突 |
 | 410 | 资源已清理且不再可访问 |
 | 413 / 415 | 请求过大 / Content-Type 不符合接口要求 |
-| 502 | 获取图片时上游后端失败 |
+| 502 | 获取图片或转换预览失败 |
+| 503 | 正在安装更新，API 暂时不可用 |
 
 部分接口通过 `200` 返回业务不可用状态，例如连接检查 `ok:false`、漫游 `paused:true`、评分 `status:"unavailable"`，不能仅靠 HTTP 状态判断业务成功。
 

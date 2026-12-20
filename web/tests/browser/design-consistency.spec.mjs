@@ -50,7 +50,7 @@ test('prompt field labels focus the editable control and preserve drafts across 
   await page.getByRole('tab', { name: 'Preview', exact: true }).click();
   await page.locator('label[for=cooc-preview-mode]').click();
   await expect(page.getByRole('listbox')).toBeVisible();
-  await page.getByRole('option', { name: 'Fixed seed', exact: true }).click();
+  await page.getByRole('option', { name: 'Fixed prompt seed', exact: true }).click();
   await page.locator('label[for=cooc-preview-seed]').click();
   await expect(page.locator('#cooc-preview-seed')).toBeFocused();
   await page.locator('[data-view=generate]').click();

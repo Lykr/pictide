@@ -142,6 +142,32 @@ class SQLiteCandidateStore:
                       anchor_id, *batch, pmi_threshold, minimum]))
         return tuple(result)
 
+    def anchor_relations(self, anchor_id, candidate_ids=None):
+        """Read all stored correlations (positive and negative) for an anchor."""
+        if candidate_ids is not None:
+            candidate_ids = sorted(set(candidate_ids) - {anchor_id})
+            if not candidate_ids:
+                return ()
+        with self.connect_library() as db:
+            cursor = db.cursor()
+            cursor.row_factory = None
+            if candidate_ids is None:
+                return tuple(cursor.execute("""
+                    SELECT tag_b,pmi,count FROM correlations WHERE tag_a=? AND tag_b!=?
+                    UNION ALL
+                    SELECT tag_a,pmi,count FROM correlations WHERE tag_b=? AND tag_a!=?
+                """, (anchor_id, anchor_id, anchor_id, anchor_id)))
+            result = []
+            for offset in range(0, len(candidate_ids), 400):
+                batch = candidate_ids[offset:offset+400]
+                marks = ",".join("?" for _ in batch)
+                result.extend(cursor.execute(f"""
+                    SELECT tag_b,pmi,count FROM correlations WHERE tag_a=? AND tag_b IN ({marks})
+                    UNION ALL
+                    SELECT tag_a,pmi,count FROM correlations WHERE tag_b=? AND tag_a IN ({marks})
+                """, [anchor_id, *batch, anchor_id, *batch]))
+        return tuple(result)
+
     def list_presets(self):
         with self.connect() as db:
             return [dict(row) for row in db.execute("SELECT id,name FROM presets ORDER BY rowid")]
@@ -170,6 +196,20 @@ class SQLiteCandidateStore:
     def _has_tag_types(db):
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         return {"tag_types", "tag_type_members"} <= tables
+
+    def tag_type_map(self):
+        """Read built-in tag-to-type memberships once for diversity weighting."""
+        with self.connect_library() as db:
+            if not self._has_tag_types(db):
+                return {}
+            cursor = db.cursor()
+            cursor.row_factory = None
+            grouped = {}
+            for tag_id, type_id in cursor.execute(
+                "SELECT tag_id, type_id FROM tag_type_members ORDER BY tag_id, type_id"
+            ):
+                grouped.setdefault(tag_id, []).append(type_id)
+        return {tag_id: tuple(type_ids) for tag_id, type_ids in grouped.items()}
 
     def list_tag_types(self, query=""):
         needle = query.strip().lower().replace("_", " ")

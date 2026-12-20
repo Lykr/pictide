@@ -28,7 +28,7 @@ export function GeneratedResults({ collection = "generate", privacyHost }: { col
   const targets = useMemo(() => ({ privacy: uiTarget("liked.privacy"), collection: uiTarget("liked.collection") }), []);
   const liked = collection === "liked";
   const prefix = liked ? "liked" : "generated";
-  const label = liked ? t("喜欢图片") : t("生成的图片");
+  const label = liked ? t("已喜欢的图片") : t("生成的图片");
   const state: ResultState = { ...initial, ...useUiFact(liked ? "likedResults" : "generatedResults", initial) };
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -104,7 +104,7 @@ export function GeneratedResults({ collection = "generate", privacyHost }: { col
       </Toggle>
       <RecentUnlikes visible={state.visible} busy={state.feedbackPending || state.mutationPending} privacyBlur={privacyBlur} onPrivacyChange={setPrivacyBlur} />
     </span>, privacyHost)}
-    {liked && selecting && <div className="mb-4 flex flex-wrap items-center gap-2" aria-label={t('收藏导出')}>
+    {liked && selecting && <div className="mb-4 flex flex-wrap items-center gap-2" aria-label={t('导出喜欢图片')}>
         <IconButton icon={ListChecks} label={t('全选已加载')} disabled={busy} onClick={() => setSelection(state.artifacts.map(item => item.id))} />
         <span className="text-sm text-muted-foreground" role="status">{t('已选 {count} 张', { count: selection.length })}</span>
         <IconButton className={exporting ? '[&_svg]:animate-spin' : ''} icon={exporting ? LoaderCircle : Download} label={t('导出 ZIP')} disabled={busy || !selection.length || selection.length > 1000} onClick={() => void exportSelection()} />
@@ -124,7 +124,7 @@ export function GeneratedResults({ collection = "generate", privacyHost }: { col
     <div ref={liked ? targets.collection : undefined} className={`generated-grid${privacyBlur ? " generated-privacy-blurred" : ""}`} data-density={liked ? density : undefined} aria-busy={state.loading || state.mutationPending}>{state.artifacts.map(item => <Card key={item.id} className="generated-card gap-0 overflow-hidden py-0">
       <Button type="button" variant="ghost" className="generated-image-button" aria-label={tr`查看${label} · ${seedLabel(item)}`} aria-pressed={selecting ? selectionSet.has(item.id) : undefined} disabled={exporting} onClick={event => selecting ? select(item.id, event.shiftKey) : setSelectedId(item.id)}><ArtifactImage item={item} label={label} /></Button>
       {liked && selecting && <Checkbox className="generated-card-select absolute top-3 left-3 z-10" aria-label={t('选择图片 {id}', { id: item.id })} checked={selectionSet.has(item.id)} disabled={busy} onClick={event => { shiftPending.current = event.shiftKey; }} onCheckedChange={() => { select(item.id, shiftPending.current); shiftPending.current = false; }} />}
-      <IconButton icon={Heart} className="generated-card-like image-like" label={item.feedback === 1 ? t("已喜欢，点击撤回") : t("喜欢图片")} aria-pressed={item.feedback === 1} disabled={busy} onClick={() => like(item)} />
+      <IconButton icon={Heart} className="generated-card-like image-like" label={item.feedback === 1 ? t("已喜欢，点击取消") : t("喜欢图片")} aria-pressed={item.feedback === 1} disabled={busy} onClick={() => like(item)} />
     </Card>)}</div>
     {state.hasMore && <div className="load-more-row"><Button variant="outline" type="button" disabled={state.loading || busy} onClick={() => emit(`${prefix}-more`)} data-tooltip={tr`已加载 ${state.artifacts.length} / ${state.total} 张图片`}>{state.loading ? t("加载中…") : liked && state.sort === "score" ? t("加载更多") : t("更早图片")}</Button></div>}
     <GeneratedViewer imageLabel={label} confirmUnlike={liked} allowDownload={liked} onRoam={liked ? item => app.startRoamFromLiked(item.id) : undefined} items={state.artifacts} activeId={state.visible ? selectedId : null} onActiveChange={setSelectedId} privacyBlur={privacyBlur} onPrivacyChange={setPrivacyBlur} busy={busy} onLike={like} hasMore={state.hasMore} loadingMore={state.loading} onMore={() => emit(`${prefix}-more`)} error={state.error} />

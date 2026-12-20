@@ -1,4 +1,4 @@
-import { t } from '../i18n/index.mjs';
+import { t, tr } from '../i18n/index.mjs';
 
 export const backendDefaults = {
   comfyui: { name: 'ComfyUI', base_url: 'http://127.0.0.1:8188' },
@@ -12,7 +12,7 @@ export function backendCapabilities(backend) {
 }
 
 export function imageSeedLabel(item) {
-  if (item.seed_applied !== false) return `seed ${item.seed ?? '—'}`;
+  if (item.seed_applied !== false) return tr`种子 ${item.seed ?? '—'}`;
   return ['openai', 'gemini'].includes(item.backend_kind) ? t('模型不支持图像种子') : t('使用工作流种子设置');
 }
 

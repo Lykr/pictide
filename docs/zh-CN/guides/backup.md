@@ -8,7 +8,7 @@
 
 ## 数据位置
 
-在「设置 → 通用」查看当前数据目录。Windows 和 Linux 发行包默认使用程序旁的 `data/`，macOS 应用使用 `~/Library/Application Support/Pictide/`；源码版使用项目内 `data/`。
+在「设置 → 用户数据」查看当前数据目录。Windows 和 Linux 发行包默认使用程序旁的 `data/`，macOS 应用使用 `~/Library/Application Support/Pictide/`；源码版使用项目内 `data/`。
 
 想把数据放到其他磁盘，按系统设置：[Windows](setup/windows.md#端口与数据目录) · [Linux](setup/linux.md#端口与数据目录) · [macOS](setup/macos.md#端口与数据目录)。
 
@@ -20,6 +20,8 @@
 4. 重新启动，检查图片、喜欢记录与生图 API 设置。
 
 备份还包含提示词预设、工作流、词库和推荐依赖，以及 API 密钥，请妥善保管。
+
+如果只想迁移部分数据，在「设置 → 用户数据」点击「导出所选用户数据」，按需勾选「喜欢图片和提示词」和/或「反馈和学习偏好」。在目标电脑同一页面导入该 ZIP 即可，导入仅应用压缩包中存在的类别，校验通过后会自动备份原数据库。迁移包不包含 API 密钥、预设、画幅池、模型、词库以及通用与漫游设置。
 
 跨操作系统搬家时，先准备对应系统的程序，再从同一份备份复制 `db/`、`images/`、`workflows/`、`history-cleanup.json`、`libraries/` 和 `models/`。原系统的运行环境不用复制。
 

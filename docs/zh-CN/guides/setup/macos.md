@@ -8,7 +8,7 @@
 
 以下步骤适用于 v0.5.0 及后续版本的 `.app` 包。
 
-解压与 Mac 芯片匹配的 ZIP（Apple Silicon 或 Intel），将 `Pictide.app` 拖入「应用程序」并打开。首次启动的小准备窗口会显示[推荐依赖下载](../getting-started.md#推荐依赖准备)进度，就绪后自动打开浏览器。接下来[连接生图服务](../getting-started.md)，开始漫游。
+解压与 Mac 芯片匹配的 ZIP（Apple Silicon 或 Intel），将 `Pictide.app` 拖入「应用程序」并打开。首次启动的小准备窗口会显示[词库准备](../getting-started.md#词库准备)和[推荐依赖下载](../getting-started.md#推荐依赖准备)进度，就绪后自动打开浏览器。接下来[连接生图服务](../getting-started.md)，开始漫游。
 
 准备失败时，点击「重试」继续，已下载的文件会保留使用。「查看日志」打开数据目录中的 `logs/pictide.log`；应用日志尚未生成时，打开本次启动的临时输出。
 

@@ -31,7 +31,7 @@ for (const style of ['single', 'scroll']) for (const width of [1365, 390]) {
     const start = viewer.getByRole('button', { name: '从此漫游', exact: true });
     await expect.poll(() => start.evaluate(node => node.getBoundingClientRect().width)).toBeGreaterThanOrEqual(width < 640 ? 43.9 : 31.9);
     const startBounds = await start.boundingBox();
-    const immersiveBounds = await viewer.getByRole('button', { name: '沉浸模式', exact: true }).boundingBox();
+    const immersiveBounds = await viewer.getByRole('button', { name: '进入沉浸模式', exact: true }).boundingBox();
     expect(startBounds.x + startBounds.width).toBeLessThanOrEqual(immersiveBounds.x);
     await page.screenshot({ path: testInfo.outputPath('liked-roam-button.png') });
     await start.click();

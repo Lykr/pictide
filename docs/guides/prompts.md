@@ -18,6 +18,10 @@ Edit the preset name directly, or copy a preset to keep separate settings for di
 
 For a [natural-language image API](getting-started.md#natural-language-prompts), select it in Preview to see the tags and their generated description together. This calls your text service; choose **Tags only** to explore combinations without it. Change tags or presets to guide the result—the generated description can be copied, but not edited.
 
+## Tag types
+
+Open the second tab, **Tag types**, to browse read-only built-in taxonomy groups from the active vocabulary and manage your own **Custom tag types** (name 1–80 characters, up to 500 tags per type). Custom types are stored separately from vocabulary files and can be pinned in Roam Anchors so each new image randomly draws a tag from that group.
+
 ## Adjust combinations
 
 Try the defaults first, then adjust as needed:
@@ -25,6 +29,7 @@ Try the defaults first, then adjust as needed:
 - **Minimum and maximum counts**: control prompt length, including fixed positive terms.
 - **PMI threshold and minimum co-occurrence count**: set the statistical association requirements between tags. Higher thresholds usually leave fewer terms available, so a result can be shorter than the target.
 - **Sequence change budget**: control how much Flow and continuous previews can change. `0` keeps the previous combination.
+- **Blocked keywords**: one keyword per line (case-insensitive, space and underscore treated as equivalent). Skips newly sampled tags containing those keywords without filtering fixed terms.
 
 Statistical association helps combine tags; the image model determines the resulting picture.
 
@@ -32,7 +37,7 @@ Statistical association helps combine tags; the image model determines the resul
 
 On startup, Pictide downloads a vocabulary if none is valid; unattended startup defaults to `filtered`. For edition choices and manual switching, see [Vocabulary editions](vocabularies.md). The `all-ratings` edition includes explicit source material and may generate explicit content.
 
-Under Prompts → Library → Upload, select the downloaded `.sqlite3` file. It is selected automatically after upload. You can also place a finished library in `libraries/` under your data directory, refresh, and select it. Multiple versions can coexist. Switching preserves your personal presets and fixed terms; newly generated prompts use the selected library.
+Under Prompts → Library → Upload, select the downloaded `.sqlite3` or `.sqlite3.gz` file. It is selected automatically after upload. You can also place a finished library in `libraries/` under your data directory, refresh, and select it. Multiple versions can coexist. Switching preserves your personal presets and fixed terms; newly generated prompts use the selected library.
 
 Use the trash button beside the library controls to permanently delete the current vocabulary. After confirmation, Pictide switches to the next available vocabulary; if none remain, it uses an empty vocabulary. Presets, images, tasks, feedback, and learned preferences are not deleted.
 

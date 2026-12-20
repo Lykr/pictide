@@ -10,7 +10,11 @@
 | --- | --- | --- | --- |
 | GET | `/api/artifacts` | 图片列表查询参数 | 图片窗口，见下文 |
 | GET | `/api/artifacts/{id}/image` | 无 | 图片文件二进制 |
-| GET | `/api/artifacts/{id}/prompts` | 无 | 下载 JSON：`{positive,negative}` |
+| GET | `/api/artifacts/{id}/image?thumbnail=1` | 无 | 缓存的 WebP 缩略图，长边最多 480px |
+| GET | `/api/artifacts/{id}/image?download=1` | 无 | 原图附件下载，仅限当前喜欢图片 |
+| POST | `/api/liked/export` | `{ids:[image_id,...]}` | 所选原图的 ZIP 附件 |
+| GET | `/api/liked/recently-unliked` | `limit`（1–200，默认 100）、不透明 `before` 游标 | `{artifacts,has_more,next_cursor,total,server_time,revision}` |
+| GET | `/api/artifacts/{id}/prompts` | 无 | 下载 JSON：`{positive,negative,source_prompts?}` |
 | PUT | `/api/artifacts/{id}/feedback` | `{value:1或-1或null}` | `{artifact,artifact_revision}` |
 | DELETE | `/api/generated` | `{}` | `{removed,hidden,revision,pending_files}` |
 | DELETE | `/api/generated/{id}` | `{}` | 同上，仅一张生成页图片 |
@@ -28,11 +32,21 @@
 
 响应为 `{artifacts,has_more,has_newer,anchor_id,next_cursor,total,counts,source,revision}`。通常按时间和 ID 从新到旧排列。`counts` 包含 `artifacts,roam,generate,liked`，是全局计数；`total` 为本次筛选总数。`next_cursor` 在还有更早图片时为末项 ID，否则 null。
 
+`source=roam` 选择可见的漫游成员，包括通过[从此漫游](roam.md#观看位置与预取)引入的喜欢生成图。每张产物的 `source` 仍保留其原始生成来源，因此被引用的原图可同时出现在漫游与生成中，各分区计数之和不必等于 `artifacts`。
+
 ### Artifact
 
-主要字段：`id,job_id,node_id,output_index,created_at,local_path,content_type,deleted_at,generated_hidden_at,roam_hidden_at,positive,negative,seed,width,height,feedback,source,backend_kind,seed_applied,image_url`。`image_url` 指向同源图片接口；`seed` 是图像种子，是否实际应用看 `seed_applied`；OpenAI Images 与 Gemini 为 false。`backend_kind` 标识生成适配器，内部保存的种子不表示云端图像可确定复现。词项信息以生成时实际文本为准。可空的 `width,height` 为任务保存的请求尺寸，不是测量的输出尺寸；漫游「固定当前」优先使用它们，旧任务或固定尺寸任务则使用已载入图片的原始像素宽高。
+主要字段：`id,job_id,node_id,output_index,created_at,local_path,content_type,deleted_at,generated_hidden_at,roam_hidden_at,unliked_protected_until,positive,negative,source_prompts?,seed,width,height,feedback,source,backend_kind,seed_applied,image_url`。`image_url` 指向同源图片接口；`seed` 是图像种子，是否实际应用看 `seed_applied`；OpenAI Images 与 Gemini 为 false。`backend_kind` 标识生成适配器，内部保存的种子不表示云端图像可确定复现。词项信息以生成时实际文本为准。可空的 `width,height` 为任务保存的请求尺寸，不是测量的输出尺寸；漫游「固定当前」优先使用它们，旧任务或固定尺寸任务则使用已载入图片的原始像素宽高。
 
 反馈 `1` 喜欢、`-1` 不喜欢、`null` 撤回为未评价。反馈落库后返回，偏好学习及本次反馈触发的清理由编排层后台处理；评分可能暂时使用上一版偏好。重复设置同一状态不重复计入学习。
+
+从喜欢转为其他状态时会原子记录 24 小时 `unliked_protected_until` 截止时间，在此之前自动过期与漫游数量清理都会跳过该图（跨重启保留），反馈与偏好学习仍立即生效；重复撤回保留原截止时间。
+
+`recently-unliked` 返回未过期缓冲内、未删除的当前非喜欢图片（含已从漫游或生成隐藏的图），忽略喜欢页标签筛选与排序，按截止时间与 ID 降序排列。将 `next_cursor` 原样传为 `before` 可稳定分页；`server_time` 为本次读取的 UTC 时间，用于计算剩余缓冲时长。恢复通过既有反馈 PUT（`value:1`）完成，同时恢复偏好贡献；原图导出仍要求当前喜欢状态。
+
+导出接口接受 1–1000 个 ID 并去重，全部必须处于喜欢状态；服务端生成以唯一图片 ID 命名的原图临时 ZIP 并流式传输，完成或断开后清理临时文件。
+
+`thumbnail=1` 沿用活动产物校验，按需从 `cache/thumbnails/` 返回预览（保留比例、透明通道与 EXIF 方向，不放大，去除元数据，动图取首帧）。单图并发转换共享，同时最多 2 个转换；响应返回 `image/webp` 与私有重新验证 / ETag / 304。`download=1` 优先于 `thumbnail=1`，始终返回喜欢原图。
 
 生成图片清理：未喜欢图清除图片记录的可见状态并回收本地图片及提示词 JSON；喜欢图只从生成页隐藏，喜欢页保留；任务历史保留。不能用该接口清理漫游图。
 

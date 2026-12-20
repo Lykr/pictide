@@ -93,7 +93,7 @@ export function TagTypesEditor({ visible }: { visible: boolean }) {
 
   const remove = async () => {
     if (!selectedId) return;
-    if (!(await confirmAction(tr`删除标签类型“${name}”？此操作无法撤销。`))) return;
+    if (!(await confirmAction(tr`删除标签类型「${name}」？此操作无法撤销。`))) return;
     setBusy("delete");
     try {
       const response = await fetch(`/api/candidate/tag-types/${encodeURIComponent(selectedId)}`, {
@@ -203,7 +203,7 @@ export function TagTypesEditor({ visible }: { visible: boolean }) {
       <div className="cooc-section-heading">
         <h2>{t("内置标签类型")}</h2>
         <Badge variant="secondary">{builtinTypes.length}</Badge>
-        <HelpTip text={t("来自当前词库的只读分类槽位；在漫游锚点中可直接点击分组标题或搜索固定。")} />
+        <HelpTip text={t("来自当前词库的只读标签分类；在漫游锚点中可点击分组标题或搜索以固定。")} />
       </div>
       {builtinTypes.length > 0 ? <>
         <Input className="cooc-library-search" aria-label={t("筛选内置标签类型")} placeholder={t("筛选内置标签类型")}
@@ -220,7 +220,7 @@ export function TagTypesEditor({ visible }: { visible: boolean }) {
             </span>;
           })}
         </div>
-      </> : <p className="cooc-empty">{loading ? t("加载中") : t("当前词库不包含内置标签类型。")}</p>}
+      </> : <p className="cooc-empty">{loading ? t("加载中…") : t("当前词库不包含内置标签类型。")}</p>}
     </section>
   </div>;
 }

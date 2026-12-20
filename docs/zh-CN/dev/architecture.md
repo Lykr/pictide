@@ -2,7 +2,7 @@
 
 [English](../../dev/architecture.md)
 
-[文档导航](README.md)。本页只说明模块、职责和依赖；具体调用顺序见[调用和数据流](architecture/flows.md)，推荐内部见[推荐模块](architecture/recommendation.md)。
+[文档导航](README.md)。本页只说明模块、职责和依赖；具体调用顺序见[调用和数据流](architecture/flows.md)，推荐内部见[推荐模块](architecture/recommendation.md)，兼容便携包升级见[手动应用更新](architecture/updates.md)。
 
 Pictide 是前后端分离的本地 Web 应用。`web/` 是唯一浏览器入口，`backend/` 提供业务 API；部署时由同一 Python 进程提供已编译前端与 API，正常运行不需要 Node 服务。
 
@@ -29,7 +29,7 @@ flowchart TD
     App <--> Rules
     App <--> Rec
     App --> Prompt["提示词转换：所选标签转为自然语言"]
-    Prompt --> LLM["OpenAI-compatible 文本 API"]
+    Prompt --> LLM["OpenAI-compatible API / ChatGPT Responses"]
     App <--> Jobs
     Jobs --> Backend
     Backend --> Comfy
@@ -53,6 +53,7 @@ pictide/
     dist/                      Vite 发布资源
   backend/
     host.py                    HTTP API、SSE、静态资源、启动与关闭
+    listeners.py               Host 持有的 runner、本机/局域网监听与运行时访问控制
     desktop/                   桌面会话、启动器、本地化文案和 Windows 托盘
     setup/                     本地生图资源/会话、Windows 准备界面与硬件检测
     application.py             生成、候选、评价、清理等应用编排
@@ -60,7 +61,7 @@ pictide/
     paths.py                   数据路径与本进程运行环境
     runtime_logging.py         有界日志、异常记录与启动输出收尾
     network.py                 共享系统代理选择与同步资源下载
-    candidate/                 只读共现词库、预设、连续变化预算与离线导入
+    candidate/                 只读共现词库、预设、连续变化预算、宽松回退与标签类型
     recommendation/            组合特征、MiniLM、贝叶斯评分与学习
     task/                      调度、恢复、取消与结果关联
     generation/                生图接口、ComfyUI 工作流、OpenAI Images 与 Gemini
@@ -83,8 +84,14 @@ pictide/
   scripts/
     macos_launcher.swift       系统 AppKit 入口：准备窗口、菜单栏与服务生命周期
   tests/
+    backend/                   按应用模块分组的 Python 检查
+    corpus/                    离线处理检查
+    scripts/                   打包、清理与启动脚本检查
+    browser_server.py          供 web/tests/browser/ 使用的隔离 Python 服务
   start.cmd
   start.ps1
+  start.sh
+  start.command
 ```
 
 | 图中模块 | 实际位置 | 职责与边界 |
@@ -94,6 +101,7 @@ pictide/
 | App | `backend/application.py` | 连接候选、推荐、任务与存储，编排漫游缓冲、设置版本与暂停条件 |
 | Rules | `backend/candidate/` | 只读词库、共现预设与候选生成、序列预算；不调用生图服务 |
 | Rec | `backend/recommendation/` | 完整组合评分、标签特征编码与正负偏好学习；不生成候选或调用生图服务 |
+| Prompt / LLM | `backend/prompting/`, `backend/prompt_preparation.py` | 自然语言转换、OpenAI-compatible 与 ChatGPT Responses 协议、串行化与准备结果复用 |
 | Jobs | `backend/task/` | 任务状态、幂等、恢复、取消与产物关联；依赖生图及存储接口 |
 | Backend / Comfy / Cloud | `backend/generation/` | 注册适配器与能力，准备请求、提交、按能力查询并读取图片结果 |
 | Store / DB | `backend/store/` | SQLite 与文件存储、原子反馈、图片提示词关联及懒清理 |
@@ -119,7 +127,7 @@ pictide/
 
 每个默认本地模型必须声明独立显存、物理内存和支持环境。Windows TUI 在要求不满足或无法确认时阻止模型选择，安装器在下载该模型环境的资源前再次检查。DXGI 按单卡读取独立显存，共享内存和不同卡的容量不相加；未绑定执行卡时，对同品牌显卡按最小容量保守检查。详见[默认模型硬件要求](issues/model-hardware-requirements.md)。
 
-源码与便携启动共用 `backend/application.py` 的 `PictideApplication.prepare_startup()`。该入口先初始化存在的随包词库，再通过 `backend/recommendation/resources.py` 校验或下载固定 MiniLM 文件到所选运行数据目录。准备成功后，Host 才启动 HTTP/SSE 并打开浏览器；失败终止启动，保留未完成下载供下次重试。编码器只读取准备好的本地文件，离线 corpus 工具继续独立于启动链路。详见[推荐依赖准备](architecture/recommendation.md#推荐依赖准备)。
+源码与便携启动共用 `backend/application.py` 的 `PictideApplication.prepare_startup()`。它先调用 `backend/setup/vocabulary.py` 复用有效的本地词库，或从 `backend/setup/vocabularies.json` 固定的版本下载词库（交互式终端可选版，非交互默认 `filtered`，`--vocabulary` 可显式指定；下载断点存于 `cache/downloads/vocabularies/`，校验后导入并保留既有预设与历史）；再通过 `backend/recommendation/resources.py` 校验或下载固定 MiniLM 文件到所选运行数据目录。准备成功后，Host 才启动 HTTP/SSE 并打开浏览器；失败终止启动，保留未完成下载供下次重试。编码器只读取准备好的本地文件，离线 corpus 工具继续独立于启动链路。详见[推荐依赖准备](architecture/recommendation.md#推荐依赖准备)。
 
 Windows 首次本地生图准备已实现，当前 NVIDIA 便携环境已验证；AMD、Intel 与 CPU 具有配置和模拟检查，尚未对应硬件实测。可交互桌面入口在运行目录初始化前确认数据位置，在 Windows 程序旁记住目录指针，并显式传给隐藏 worker；随后提供已有 API、本地 ComfyUI 准备与稍后配置，见[目录选择设计](issues/setup-data-directory.md)；`--setup` 显式重开，CLI 和无浏览器启动默认不提问。标准库 TUI 选择固定版本的官方 Windows 便携环境及可选模型配方，确认下载后展示下载、校验、解压和启动进度。每个推荐配方携带全部模型文件、完整默认 API 工作流与提示词/种子/输出绑定。准备好模型后，Host 启动自己拥有的 ComfyUI 子进程，通过既有应用接口保存并选择连接，再提供 HTTP/bootstrap，漫游和生成页可直接使用。已有配置保留，仅安装环境时继续手动配置流程。Host 负责子进程退出；安装器不操作业务数据库，不改变候选、推荐、任务或生图协议。详见 [Windows 准备设计与验证记录](issues/windows-first-run-tui.md)。
 

@@ -117,7 +117,7 @@ export function createPromptSettings(api) {
       const result = await api(route(), { method: 'DELETE', body: '{}' });
       state.connections = result.connections; select(state.connections[0]?.id || '__new__');
       emitSignal('prompt-settings-changed');
-      notify(t(result.revoked ? 'LLM API 已删除。' : '已在本机断开；远端撤销未确认，请在 ChatGPT 设置中断开应用。'), { kind: result.revoked ? 'success' : 'warning' });
+      notify(t(result.revoked ? 'LLM API 已删除。' : 'LLM API 已删除；远端撤销未确认，请在 ChatGPT 设置中断开应用。'), { kind: result.revoked ? 'success' : 'warning' });
     }),
     welcome: () => run(async () => {
       await api(route() + '/welcome', { method: 'POST', body: '{}' }); state.welcome = false;

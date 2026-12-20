@@ -74,6 +74,16 @@ Docker 通过替换镜像更新，数据卷继续保留。停止容器：
 docker compose down
 ```
 
+## 不使用 Compose
+
+```shell
+docker run -d --name pictide --init --restart unless-stopped \
+  -p 127.0.0.1:8189:8189 -v pictide-data:/data \
+  --add-host host.docker.internal:host-gateway ghcr.io/lykr/pictide:0.10.0
+```
+
+镜像后的参数会替换默认词库选择，例如 `ghcr.io/lykr/pictide:0.10.0 --vocabulary all-ratings`。
+
 ## 下载镜像文件
 
 如果 Docker 主机无法访问 GHCR，可以从同一发布页下载适合机器架构的 `pictide-VERSION-linux-amd64-docker.tar.gz` 或 `pictide-VERSION-linux-arm64-docker.tar.gz`，以及 `compose.yaml`。传到目标机器后执行：
@@ -93,4 +103,4 @@ docker compose up -d --pull never
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
-此方式构建本地的 `pictide:local` 镜像。普通部署使用预构建镜像即可。
+此方式构建本地的 `pictide:local` 镜像。普通部署使用预构建镜像即可。详见 [Docker 构建与验证](../../dev/development.md#构建并验证-docker)。

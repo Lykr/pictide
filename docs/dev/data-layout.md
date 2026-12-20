@@ -19,8 +19,9 @@ The following paths are relative to the selected data directory:
 | Path | Contents |
 | --- | --- |
 | `db/pictide.sqlite3` | Images, tasks, feedback, backends, settings, and recommendation learning; WAL/SHM files may exist at runtime |
-| `db/candidate.sqlite3` | Personal prompt presets, fixed terms, and current library selection |
-| `libraries/*.sqlite3` | Selectable read-only statistical libraries |
+| `db/candidate.sqlite3` | Personal prompt presets, fixed terms, custom tag types, and current library selection |
+| `libraries/*.sqlite3` | Selectable read-only statistical libraries (and optional built-in `tag_types`/`tag_type_members` taxonomy tables) |
+| `credentials/` | Private ChatGPT OAuth session storage (`chatgpt.dpapi` on Windows, owner-only `chatgpt.json` on macOS/Linux) and `chatgpt.lock` |
 | `models/minilm/` | Recommendation dependency files (MiniLM), verified before startup: model.onnx, tokenizer.json, config.json, tokenizer_config.json, special_tokens_map.json; interrupted downloads use `.part` files |
 | `models/generation/` | Models downloaded by Windows local generation preparation, grouped by ComfyUI type such as `diffusion_models/`, `text_encoders/`, and `vae/`; retained across cache cleanup |
 | `images/` | Images and matching prompt JSON files containing only positive / negative |
@@ -57,7 +58,7 @@ Development materials and release artifacts are organized relative to the projec
 | [`corpus/`](corpus.md) | Version-controlled offline download and configurable statistics processing tools, with dependency manifests |
 | [`docs/dev/`](README.md) | Version-controlled English development documentation, architecture and API references |
 | [`docs/zh-CN/`](../zh-CN/index.md) | Chinese translations, change proposals, design templates, and issue records |
-| `dev/datasets/` | Long-lived raw Parquet and download manifests; manual offline processing outputs |
+| `dev/datasets/` | Long-lived raw Parquet, download manifests, optional tag taxonomy cache (`danbooru-tag-taxonomy/tags.csv`), and manual offline processing outputs |
 | `dev/runtime/frontend/`, `dev/runtime/importer/`, `dev/runtime/builder/` | Frontend dependencies, offline import environment, and independent portable-build environment |
 | `dev/models/` | Historical build model resources; current builds do not use this directory, and existing files are retained |
 | `dev/cache/portable/` | Rebuildable portable statistics, completed libraries, reports, and prebuilt exports under `exports/<fingerprint>/` |

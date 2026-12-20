@@ -121,7 +121,7 @@ class NaturalPromptTests(unittest.IsolatedAsyncioTestCase):
         tag = preview['positive'].split(',')[0].strip()
         self.assertEqual(self.app.storage.artifact_page(liked=True, tags=(tag,))['total'], 1)
 
-    async def test_stay_skips_llm_and_feedback_uses_semantic_snapshot(self):
+    async def test_regenerate_skips_llm_and_feedback_uses_semantic_snapshot(self):
         job = await self.roam()
         image = self.finish(job)
         self.app.storage.roam_view({'artifact_id': image['id'], 'viewed_at': 1})
@@ -133,8 +133,7 @@ class NaturalPromptTests(unittest.IsolatedAsyncioTestCase):
         with self.app.storage.connection() as db:
             event = json.loads(db.execute('SELECT candidate FROM recommendation_events').fetchone()[0])
         self.assertEqual(event['positive'], snapshot['positive'])
-        await self.app.roam_settings({'prompt_mode': 'stay'})
-        second = await self.roam()
+        second = (await self.app.regenerate_roam({'artifact_id': image['id']}))['job']
         self.assertEqual(len(self.renderer.calls), 1)
         self.assertEqual(second['positive'], job['positive'])
         self.assertNotEqual(second['request_id'], job['request_id'])

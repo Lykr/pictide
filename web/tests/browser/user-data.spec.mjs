@@ -58,5 +58,5 @@ test('user data import confirms replacement and reports validated counts', async
   await dialog.getByRole('button', { name: '确认', exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(page.locator('.notification-card[data-state=open]')).toContainText(
-    '已导入 3 张喜欢图片和 9 条偏好证据');
+    '已导入 3 张喜欢图片和 9 条偏好记录');
 });

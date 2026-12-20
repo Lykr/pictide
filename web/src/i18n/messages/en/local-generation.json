@@ -1,12 +1,10 @@
 {
   "ComfyUI 随应用启停": "ComfyUI startup and shutdown",
   "跟随 Pictide 启动和退出": "Start and stop with Pictide",
-  "已运行的 ComfyUI 会直接复用；退出时只关闭本次由 Pictide 启动的进程。": "Reuse ComfyUI if it is already running. On exit, stop only the process started by Pictide.",
   "请在运行 Pictide 的电脑上通过本机地址配置。": "Configure this using localhost on the computer running Pictide.",
   "关联生图 API": "Linked image API",
   "选择本机 ComfyUI": "Select local ComfyUI",
   "请先保存一个本机 ComfyUI 生图 API。": "Save a local ComfyUI image API first.",
-  "配置生图 API": "Configure image API",
   "ComfyUI 安装路径": "ComfyUI installation path",
   "输入安装目录，或留空后自动识别": "Enter the installation folder, or leave blank to detect it",
   "自动识别": "Detect installation",
@@ -50,5 +48,6 @@
   "配置的端口未返回 ComfyUI 系统信息。": "The configured port does not return ComfyUI system information",
   "本次运行：{status}": "This session: {status}",
   "读取启停设置失败。": "Could not read startup settings.",
-  "正在读取…": "Loading…"
+  "正在读取…": "Loading…",
+  "保存后于下次启动生效，已运行的 ComfyUI 会直接复用；退出时只关闭本次由 Pictide 启动的进程。": "Saved changes apply on the next launch and reuse any running ComfyUI. On exit, Pictide stops only the process it started."
 }

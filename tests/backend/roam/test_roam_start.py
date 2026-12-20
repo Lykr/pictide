@@ -27,7 +27,7 @@ class RoamStartTests(unittest.IsolatedAsyncioTestCase):
         self.application = self.app[APPLICATION]
         self.repo = self.application.storage
         self.repo.save_backend({**configuration(), 'id': 'fixture'})
-        self.application.roam.save(0, 'fixture', '', 20, prompt_mode='stay', playback_style='scroll')
+        self.application.roam.save(0, 'fixture', '', 20, prompt_mode='along', playback_style='scroll')
         self.client = TestClient(TestServer(self.app))
         await self.client.start_server()
         await self.application.tasks.stop()

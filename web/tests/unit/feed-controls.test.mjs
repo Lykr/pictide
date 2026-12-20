@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { destinationIndex, keyboardAction, feedbackValue, steppedFeedbackValue, mergeArtifacts, requestIdentity, configuredWorkflowMode, effectiveWorkflowMode } from '../../src/controllers/feed-controls.mjs';
+import { destinationIndex, keyboardAction, keyboardTargetContext, feedbackValue, steppedFeedbackValue, mergeArtifacts, requestIdentity, configuredWorkflowMode, effectiveWorkflowMode } from '../../src/controllers/feed-controls.mjs';
 
 const context = { editing: false, dialogOpen: false, view: 'feed', feedbackPending: false };
 
@@ -134,4 +134,53 @@ test('ordinal feedback moves exactly one level and stops at both ends', () => {
     assert.equal(steppedFeedbackValue(current, 1), increased);
     assert.equal(steppedFeedbackValue(current, -1), decreased);
   }
+});
+
+test('r triggers regenerate only in roam outside editing and dialogs', () => {
+  assert.equal(keyboardAction({ key: 'r' }, context), 'regenerate');
+  assert.equal(keyboardAction({ key: 'R' }, context), 'regenerate');
+  assert.equal(keyboardAction({ key: 'r' }, { ...context, view: 'generate' }), null);
+  assert.equal(keyboardAction({ key: 'r' }, { ...context, view: 'liked' }), null);
+  assert.equal(keyboardAction({ key: 'r' }, { ...context, editing: true }), null);
+  assert.equal(keyboardAction({ key: 'r' }, { ...context, dialogOpen: true }), null);
+  assert.equal(keyboardAction({ key: 'r', ctrlKey: true }, context), null);
+});
+
+test('non-text controls only block their own conflicting keys, never general roam shortcuts', () => {
+  const targetMatching = (...tokens) => ({
+    closest(selector) {
+      return tokens.some(token => selector.split(',').some(part => part.trim() === token));
+    },
+  });
+
+  const popoverTarget = keyboardTargetContext(targetMatching('[data-slot=popover-content]'));
+  assert.equal(keyboardAction({ key: 'ArrowLeft' }, { ...context, ...popoverTarget }), 'older');
+  assert.equal(keyboardAction({ key: 'a' }, { ...context, ...popoverTarget }), 'anchors');
+  assert.equal(keyboardAction({ key: ' ' }, { ...context, ...popoverTarget }), 'privacy');
+
+  const helpTarget = keyboardTargetContext(targetMatching('[data-help]'));
+  assert.equal(keyboardAction({ key: ' ' }, { ...context, ...helpTarget }), null);
+  assert.equal(keyboardAction({ key: 'ArrowRight' }, { ...context, ...helpTarget }), 'newer');
+  assert.equal(keyboardAction({ key: 'a' }, { ...context, ...helpTarget }), 'anchors');
+  assert.equal(keyboardAction({ key: 'r' }, { ...context, ...helpTarget }), 'regenerate');
+
+  const radioTarget = keyboardTargetContext(targetMatching('[role=radio]'));
+  assert.equal(keyboardAction({ key: ' ' }, { ...context, ...radioTarget }), null);
+  assert.equal(keyboardAction({ key: 'ArrowRight' }, { ...context, ...radioTarget }), null);
+  assert.equal(keyboardAction({ key: 'a' }, { ...context, ...radioTarget }), 'anchors');
+  assert.equal(keyboardAction({ key: 'r' }, { ...context, ...radioTarget }), 'regenerate');
+
+  const closedSelectTarget = keyboardTargetContext(targetMatching('[role=combobox]'));
+  assert.equal(keyboardAction({ key: ' ' }, { ...context, ...closedSelectTarget }), null);
+  assert.equal(keyboardAction({ key: 'ArrowDown' }, { ...context, ...closedSelectTarget }), null);
+  assert.equal(keyboardAction({ key: 'ArrowLeft' }, { ...context, ...closedSelectTarget }), 'older');
+  assert.equal(keyboardAction({ key: 'a' }, { ...context, ...closedSelectTarget }), 'anchors');
+
+  const openSelectTarget = keyboardTargetContext(targetMatching('[role=combobox][aria-expanded="true"]', '[role=combobox]'));
+  assert.equal(keyboardAction({ key: 'a' }, { ...context, ...openSelectTarget }), null);
+  assert.equal(keyboardAction({ key: 'ArrowLeft' }, { ...context, ...openSelectTarget }), null);
+
+  const inputTarget = keyboardTargetContext(targetMatching('input'));
+  assert.equal(keyboardAction({ key: 'a' }, { ...context, ...inputTarget }), null);
+  assert.equal(keyboardAction({ key: '?' }, { ...context, ...inputTarget }), null);
 });

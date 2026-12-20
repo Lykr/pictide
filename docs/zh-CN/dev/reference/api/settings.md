@@ -22,6 +22,17 @@
 
 通用设置支持部分更新，未传字段保留。历史清理作用于未喜欢图片，包括未评价和不喜欢；喜欢图片保留。`cleanup` 为清理统计，详情见[数据目录](../../data-layout.md)。
 
+## 运行时局域网访问
+
+| 方法 | 路径 | 请求 | 响应 |
+| --- | --- | --- | --- |
+| GET | `/api/settings/network` | 无 | `{enabled,available,can_configure,urls}` |
+| PUT | `/api/settings/network` | `{enabled:boolean}` | 修改本次会话访问权限后返回同 GET 结构 |
+
+仅允许来自回环地址且 Host 为 localhost 的请求修改访问权限；监听器和该瞬态状态由 Host 持有。开启后会在私有 IPv4 网卡地址上沿用当前端口和应用 runner 新增监听器；关闭时会关闭新增监听器，拒绝后续局域网请求并断开已有远程连接。启动时即使用通配监听器的情况下会保留绑定但拒绝局域网请求，本机连接不受影响。运行时修改仅对当前进程有效，`--lan` 与 `--host 0.0.0.0` 用于启动时即开放。
+
+`urls` 列出私有网卡地址并优先主路由；从局域网地址访问时当前 origin 排首位，以保留 Docker 映射端口。Docker 发布端口决定容器外可达性；二维码由前端按所选 URL 本地渲染。
+
 ## 本地 ComfyUI 生命周期
 
 | 方法 | 路径 | 请求 | 响应 |
@@ -40,7 +51,7 @@
 
 `GET /api/llm-apis` 返回 `{id,name,kind,base_url,model,revision,has_api_key,account}` 记录列表。`kind` 为 `openai`（OpenAI-compatible Chat Completions）或 `chatgpt`（使用账号套餐授权的官方 Responses）。`account` 仅包含邮箱、连接与套餐状态，以及首次使用确认状态，不返回凭据。
 
-`PUT /api/llm-apis/{id}` 保存 `{name,kind,base_url,model,api_key}`，返回连接列表。ID 为 1–80 位字母、数字、下划线或横线，名称为 1–100 字符。OpenAI-compatible 配置要求 HTTP(S) URL，不含凭据、查询或片段，且模型 ID 非空。省略密钥保留原值，空串清除。已保存连接的类型不可变，需新建记录来切换类型。ChatGPT 记录可先不填模型，以便登录后发现。保存不提交推理请求。
+`PUT /api/llm-apis/{id}` 保存 `{name,kind,base_url,model,api_key}`，返回连接列表。ID 为 1–80 位字母、数字、下划线或横线，名称为 1–100 字符。OpenAI-compatible 配置要求 HTTP(S) URL，不含凭据、查询或片段，且模型 ID 非空。仅在 `base_url` 保持同源时省略 `api_key` 会保留原值；更换源或传空串会清除密钥。已保存连接的类型不可变，需新建记录来切换类型。ChatGPT 记录可先不填模型，以便登录后发现。保存不提交推理请求。
 
 `DELETE /api/llm-apis/{id}` 拒绝删除被自然语言生图 API 引用的连接；其他连接删除配置并断开可续期会话，返回 `{connections,revoked}`。远端撤销未获确认时会报告，本地令牌仍会移除。
 

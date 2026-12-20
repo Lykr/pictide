@@ -12,7 +12,7 @@
 
 | 主题 | 概览 | 进一步查阅 |
 | --- | --- | --- |
-| 模块与调用 | [架构与边界](architecture.md) | [调用和数据流](architecture/flows.md)、[推荐模块](architecture/recommendation.md) |
+| 模块与调用 | [架构与边界](architecture.md) | [调用和数据流](architecture/flows.md)、[推荐模块](architecture/recommendation.md)、[手动应用更新](architecture/updates.md) |
 | HTTP 接口 | [API 索引与通用约定](api.md) | 按操作进入专题接口页 |
 | 数据 | [目录与职责](data-layout.md) | [SQLite 存储参考](reference/storage.md)、[项目清理](cleanup.md) |
 
@@ -21,7 +21,7 @@
 - [数据处理工具](corpus.md)：可配置处理、输入输出结构与[预构建发行词库](corpus.md#预构建词库)。
 - [开发流程](development.md)：开始任务 → 准备环境 → 验证 → 集成发布。
 - [分组冒烟检查](testing.md)：核心业务、界面、词库与浏览器分组，以及发版门禁。
-- [GitHub Actions 发版](development.md#github-actions-发版)：准备锁定资源，推送版本标签，构建各平台便携包。
+- [GitHub Actions 发版](development.md#github-actions-发版)：一个版本标签从同一提交构建各平台原生便携包与 Docker 镜像。
 - [页面设计规范](design-system.md)：术语、视觉、组件、布局和交互。
 - [Web 代码入口](web.md)：页面、控制器和共享组件。
 

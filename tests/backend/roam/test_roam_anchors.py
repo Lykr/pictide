@@ -75,12 +75,8 @@ class RoamAnchorsSmoke(fixtures.RoamModesSmoke):
         along = self.app.candidates.provider.generate(context, dict(prompt_mode="along", pinned_positive=pins,
             previous_candidate=reference))[0]
         self.assertEqual(along.positive, pool[0].positive)
-        stay = self.app.candidates.provider.generate(context, dict(prompt_mode="stay", pinned_positive=["night"],
-            previous_candidate=reference))[0]
-        self.assertEqual(stay.positive, reference["positive"])
         await self.put(dict(prefetch_count=0, preset_id="neutral", pinned_positive=["blue sky"]))
-        await self.put(dict(prompt_mode="stay"))
-        response = await self.client.put("/api/settings/roam", json=dict(pinned_positive=[]))
+        response = await self.client.put("/api/settings/roam", json=dict(prompt_mode="stay"))
         self.assertEqual(response.status, 400)
         await self.put(dict(pinned_positive=["blue sky"]))
         response = await self.client.put("/api/settings/roam", json=dict(pinned_positive=None))

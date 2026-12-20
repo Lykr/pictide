@@ -54,7 +54,7 @@ export function GeneralSettings({ initialError = "" }: { initialError?: string }
     const previous = effects;
     setSaving("effects"); setError(""); applyImageTransitions(next);
     try { await saveImageTransitions(next); }
-    catch (failure) { applyImageTransitions(previous); setError(t("效果保存失败：{error}", { error: failure instanceof Error ? failure.message : String(failure) })); }
+    catch (failure) { applyImageTransitions(previous); setError(t("图片切换动效保存失败：{error}", { error: failure instanceof Error ? failure.message : String(failure) })); }
     finally { setSaving(""); }
   };
   return <div className="general-settings">

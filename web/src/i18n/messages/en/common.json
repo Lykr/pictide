@@ -7,7 +7,6 @@
   "主题": "Theme",
   "黑色": "Dark",
   "白色": "Light",
-  "主题读取失败：{0}": "Could not load appearance settings: {0}",
   "主题保存失败：{0}": "Could not save theme: {0}",
   "语言保存失败：{0}": "Could not save language: {0}",
   "请求失败（{0}）": "Request failed ({0})",
@@ -47,5 +46,7 @@
   "已加载 {0} / {1} 张图片": "Loaded {0} / {1} images",
   "喜欢的图片会保存在这里。": "Images you like will appear here.",
   "已喜欢，点击撤回": "Liked. Click to undo.",
-  "没有匹配标签": "No matching tags"
+  "没有匹配标签": "No matching tags",
+  "通用设置读取失败：{0}": "Could not load general settings: {0}",
+  "种子 {0}": "Seed {0}"
 }

@@ -6,14 +6,33 @@ export function destinationIndex(index, length, direction) {
   return destination;
 }
 
+const EDITING_SELECTOR = 'input,textarea,select,[role=listbox],[role=option],[role=dialog]:not([data-slot=popover-content]),[data-slot=select-content],[role=combobox][aria-expanded="true"],[contenteditable]:not([contenteditable="false"])';
+const SPACE_CONTROL_SELECTOR = '[data-help],[role=checkbox],[role=switch],[role=radio],[role=tab],[role=combobox]';
+const ARROW_CONTROL_SELECTOR = '[role=radio],[role=tab]';
+const VERTICAL_ARROW_CONTROL_SELECTOR = '[role=combobox]';
+
+export function keyboardTargetContext(target) {
+  const closest = typeof target?.closest === 'function' ? selector => !!target.closest(selector) : () => false;
+  return {
+    editing: closest(EDITING_SELECTOR),
+    blockSpace: closest(SPACE_CONTROL_SELECTOR),
+    blockArrows: closest(ARROW_CONTROL_SELECTOR),
+    blockVerticalArrows: closest(VERTICAL_ARROW_CONTROL_SELECTOR),
+  };
+}
+
 export function keyboardAction(event, context) {
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || context.editing || context.dialogOpen) return null;
   if (event.key === '?') return 'shortcuts';
   if (event.shiftKey || !['feed', 'liked', 'generate'].includes(context.view) || context.feedbackPending) return null;
-  if (['feed', 'generate', 'liked'].includes(context.view) && (event.key === ' ' || event.key === 'Spacebar')) return 'privacy';
+  if (['feed', 'generate', 'liked'].includes(context.view) && (event.key === ' ' || event.key === 'Spacebar')) {
+    return context.blockSpace ? null : 'privacy';
+  }
   if (['generate', 'liked'].includes(context.view)) return null;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  return { ArrowLeft: 'older', ArrowRight: 'newer', ArrowUp: 'increase', ArrowDown: 'decrease', p: 'playback', a: 'anchors', i: 'info', f: 'immersive' }[key] || null;
+  if (context.blockArrows && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return null;
+  if (context.blockVerticalArrows && ['ArrowUp', 'ArrowDown'].includes(key)) return null;
+  return { ArrowLeft: 'older', ArrowRight: 'newer', ArrowUp: 'increase', ArrowDown: 'decrease', p: 'playback', a: 'anchors', r: 'regenerate', i: 'info', f: 'immersive' }[key] || null;
 }
 
 export function feedbackValue(current, target, toggle = true) {

@@ -509,3 +509,72 @@ test('editing anchors keeps the centered picture and honors the history limit', 
   await expect.poll(async () => (await (await page.request.get('/api/settings/roam')).json()).excluded_positive).toEqual([]);
   await expect(scroll).toHaveAttribute('data-focus', items[2].id);
 });
+
+test('regenerating a roam image does not trigger prefetch until navigating next', async ({ page, context }) => {
+  await context.addInitScript(() => localStorage.setItem('pictide.first-run-guide.v1', JSON.stringify({ version: 1, status: 'dismissed' })));
+  expect((await page.request.put('/api/settings/roam', { data: { playback_style: 'single', prefetch_count: 2 } })).ok()).toBe(true);
+  expect((await page.request.post('/api/roam/ensure', { data: { anchor_id: null, demand: true } })).ok()).toBe(true);
+  await expect.poll(async () => (await (await page.request.get('/api/artifacts?source=roam')).json()).artifacts.length).toBeGreaterThanOrEqual(1);
+  await page.goto('/#feed');
+  const mainImage = page.locator('#main-image');
+  await expect(mainImage).toHaveAttribute('src', /\/api\/artifacts\/.+\/image/);
+  // Wait for initial prefetch (1 seed + 2 prefetched = 3) and all jobs to settle.
+  await expect.poll(async () => {
+    const [artifactsRes, jobsRes] = await Promise.all([
+      page.request.get('/api/artifacts?source=roam'),
+      page.request.get('/api/jobs'),
+    ]);
+    const artifacts = (await artifactsRes.json()).artifacts;
+    const activeJobs = (await jobsRes.json()).jobs.filter(job => job.status === 'queued' || job.status === 'running');
+    return { count: artifacts.length, active: activeJobs.length };
+  }).toEqual({ count: 3, active: 0 });
+  const beforeSrc = await mainImage.getAttribute('src');
+  const initialArtifacts = (await (await page.request.get('/api/artifacts?source=roam')).json()).artifacts;
+  expect(initialArtifacts).toHaveLength(3);
+  const [imageC, imageB, imageA] = initialArtifacts;
+  expect(beforeSrc).toContain(`/api/artifacts/${imageA.id}/image`);
+  const beforeCount = 3;
+
+  const ensureCalls = [];
+  const regenCalls = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path === '/api/roam/ensure') ensureCalls.push(path);
+    if (request.method() === 'POST' && path === '/api/roam/regenerate') regenCalls.push(path);
+  });
+
+  const regenerateButton = page.locator('#roam-regenerate');
+  await expect(regenerateButton).toBeEnabled();
+  await regenerateButton.click();
+  await expect.poll(() => mainImage.getAttribute('src')).not.toBe(beforeSrc);
+  await expect(regenerateButton).toBeEnabled();
+  await expect(regenerateButton).toHaveAttribute('aria-busy', 'false');
+  // Let any trailing refresh() / SSE refillRoam() calls settle.
+  await page.waitForTimeout(400);
+
+  expect(regenCalls).toHaveLength(1);
+  expect(ensureCalls).toHaveLength(0);
+  const afterRegenArtifacts = (await (await page.request.get('/api/artifacts?source=roam')).json()).artifacts;
+  expect(afterRegenArtifacts).toHaveLength(beforeCount + 1);
+  const [afterC, afterB, imageD, afterA] = afterRegenArtifacts;
+  expect([afterC.id, afterB.id, afterA.id]).toEqual([imageC.id, imageB.id, imageA.id]);
+  expect(await mainImage.getAttribute('src')).toContain(`/api/artifacts/${imageD.id}/image`);
+  const activeAfterRegen = (await (await page.request.get('/api/jobs')).json()).jobs.filter(job => job.status === 'queued' || job.status === 'running');
+  expect(activeAfterRegen).toHaveLength(0);
+
+  // Previous goes back to A; Next returns to D.
+  await page.locator('#previous').click();
+  await expect(mainImage).toHaveAttribute('src', new RegExp(`/api/artifacts/${imageA.id}/image`));
+  await page.locator('#next').click();
+  await expect(mainImage).toHaveAttribute('src', new RegExp(`/api/artifacts/${imageD.id}/image`));
+
+  // Next from D reuses already-prefetched B and tops up only 1 image (4 -> 5).
+  await page.locator('#next').click();
+  await expect(mainImage).toHaveAttribute('src', new RegExp(`/api/artifacts/${imageB.id}/image`));
+  await expect.poll(() => ensureCalls.length).toBeGreaterThan(0);
+  await expect.poll(async () => (await (await page.request.get('/api/artifacts?source=roam')).json()).artifacts.length).toBe(beforeCount + 2);
+
+  // Next again reuses already-prefetched C.
+  await page.locator('#next').click();
+  await expect(mainImage).toHaveAttribute('src', new RegExp(`/api/artifacts/${imageC.id}/image`));
+});

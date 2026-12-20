@@ -10,9 +10,9 @@ import { t, tr, messageKey } from '../i18n/index.mjs';
 import { loadTheme } from './theme.mjs';
 import { notify, notifyError, notifySuccess, dismissNotification } from '../shared/notifications.mjs';
 import { confirmAction } from '../components/confirm-action';
-import { destinationIndex, keyboardAction, feedbackValue, steppedFeedbackValue } from './feed-controls.mjs';
+import { destinationIndex, keyboardAction, keyboardTargetContext, feedbackValue, steppedFeedbackValue } from './feed-controls.mjs';
 import { applyArtifactPage, observeArtifactRevision, retentionDays } from './history-controls.mjs';
-import { candidateCount, strongCandidateMultiplier, prefetchCount, maxHistoryImages, createRefillCoordinator, isTemporaryRefillError, mergeRoamDraft, likedTagsWait, roamGenerationChanged } from './roam-controls.mjs';
+import { candidateCount, strongCandidateMultiplier, relaxMinAnchors, relaxPoolTarget, maxTagsLimit, prefetchCount, maxHistoryImages, createRefillCoordinator, isTemporaryRefillError, mergeRoamDraft, likedTagsWait, roamGenerationChanged } from './roam-controls.mjs';
 import { artifactPath, matchesLikedTags } from './generation-controls.mjs';
 import { imageSeedLabel } from './backend-controls.mjs';
 import { createGalleryCursors, createNextImageWait, roamArtifactPath, roamBoundaryAction, resolveGalleryCursor } from './roam-navigation.mjs';
@@ -37,7 +37,7 @@ let applicationUpdating = false;
 const state = { backends: [], jobs: [], artifacts: [], view: 'feed', activeId: null, polling: false, saving: false, currentImage: null, feedbackPending: false, feedbackRevision: 0 };
 const model = createModel(state);
 const changed = model.changed;
-Object.assign(state, { privacy: { feed: true, generate: true, liked: true }, availability: 'pending', gallery: { loading: true }, imageReady: false, imageFailed: false, feedbackNotice: null, historyDraft: '1', historyBusy: false, cancellingJobs: [], roamSaving: false });
+Object.assign(state, { privacy: { feed: true, generate: true, liked: true }, availability: 'pending', gallery: { loading: true }, imageReady: false, imageFailed: false, feedbackNotice: null, historyDraft: '1', historyBusy: false, cancellingJobs: [], roamSaving: false, regenerating: false });
 const galleryCursors = createGalleryCursors();
 const pageScroll = createPageScroll();
 const nextImageWait = createNextImageWait();
@@ -84,12 +84,13 @@ const jobPager = createJobPager({ request: page => api(`/api/jobs?page=${page}`)
 let availabilityRevision = 0;
 let availabilitySignature = '';
 let roamSettingsLoaded = false, roamSettingsLoading = false;
-let roamSettings = { prefetch_count: 2, max_history_images: 20, backend_id: '', preset_id: '', liked_tags_only: false, use_canvas_pool: true, prompt_mode: 'random', playback_interval_seconds: 8, playback_style: 'single', scroll_speed: 'normal', candidate_count: 10, recommendation_strength: 'standard', strong_candidate_multiplier: 2 };
+let roamSettings = { prefetch_count: 2, max_history_images: 20, backend_id: '', preset_id: '', liked_tags_only: false, use_canvas_pool: true, prompt_mode: 'random', playback_interval_seconds: 8, playback_style: 'single', scroll_speed: 'normal', candidate_count: 10, recommendation_strength: 'standard', strong_candidate_multiplier: 2, relax_enabled: true, relax_min_anchors: 4, relax_pool_target: 60, max_tags_limit: 45 };
 state.roamDisplay = { playback_style: 'single', scroll_speed: 'normal' };
 let roamError = '';
 let roamAnchorRetried = false;
 let roamPageActive = true, roamVersion = 0;
 let roamSettingsSaving = false, roamSwitch = null, roamStarting = false;
+let regeneratePendingJobId = null, regenerateSubmitting = false;
 let anchorPrefetchDeferred = false;
 const roamPlayback = createRoamPlayback({
   advance: current => moveImage('newer', current),
@@ -108,7 +109,7 @@ function publishPlaybackInterval(settings) {
   publishUiState({ roamOptions: { ...settings } });
 }
 const refillRoam = createRefillCoordinator({
-  active: () => !applicationUpdating && galleryCursors.ready && roamPageActive && roamSettingsLoaded && !roamSwitch && !anchorPrefetchDeferred && !roamBlocked && (!!state.activeId || !!nextImageWait.current) && (roamSettings.prefetch_count > 0 || !!nextImageWait.current) && state.view === 'feed' && !document.hidden,
+  active: () => !applicationUpdating && galleryCursors.ready && roamPageActive && roamSettingsLoaded && !roamSwitch && !anchorPrefetchDeferred && !regenerateSubmitting && !regeneratePendingJobId && !roamBlocked && (!!state.activeId || !!nextImageWait.current) && (roamSettings.prefetch_count > 0 || !!nextImageWait.current) && state.view === 'feed' && !document.hidden,
   version: () => `${roamVersion}:${nextImageWait.current?.token || 0}`,
   anchor: () => state.activeId || null,
   request: anchor_id => api('/api/roam/ensure', { method: 'POST', body: JSON.stringify({ anchor_id, demand: !!nextImageWait.current }) }),
@@ -136,7 +137,7 @@ const refillRoam = createRefillCoordinator({
   error: error => {
     if (error.status === 404 && !roamAnchorRetried) { roamAnchorRetried = true; refresh(true); return; }
     roamBlocked = !isTemporaryRefillError(error); nextImageWait.cancel(); renderArtifacts();
-    if (error.message !== roamError) { roamError = error.message; showRoamNotice(tr`预取未完成：${error.message}${roamBlocked ? '' : t("。后续页面事件会自动重试。")}`, true); }
+    if (error.message !== roamError) { roamError = error.message; showRoamNotice(tr`预取未完成：${error.message}${roamBlocked ? '' : t("。稍后会自动重试。")}`, true); }
   },
 });
 
@@ -201,7 +202,7 @@ function setView(route, updateUrl = true) {
   const enteringLiked = view === 'liked' && state.view !== 'liked';
   if (view !== 'liked') likedRanking.cancel();
   pageScroll.save();
-  if (view !== state.view) { if (view !== 'feed') roamPlayback.pause(); immersive.leave(); viewRevision++; nextImageWait.cancel(); roamWindowLoading = false; }
+  if (view !== state.view) { if (view !== 'feed') { roamPlayback.pause(); regeneratePendingJobId = null; state.regenerating = false; } immersive.leave(); viewRevision++; nextImageWait.cancel(); roamWindowLoading = false; }
   state.view = view;
   publishUiState({ route: view === 'settings' ? `settings/${section || state.settingsSection}` : view, ...(view !== 'feed' ? { waiting: false } : {}) });
   emitSignal('close-image-info');
@@ -242,7 +243,7 @@ function renderArtifacts() {
   const items = state.artifacts, page = state.pages.feed;
   const selection = resolveGalleryCursor(items, state.activeId, page.loaded);
   if (selection.loading) { renderGalleryLoading(); return; }
-  const waiting = !!nextImageWait.current || roamWindowLoading || !!roamSwitch;
+  const waiting = !!nextImageWait.current || roamWindowLoading || !!roamSwitch || !!regeneratePendingJobId || regenerateSubmitting;
   publishUiState({ waiting });
   if (selection.id !== state.activeId) state.activeId = selection.id;
   const index = Math.max(0, items.findIndex(item => item.id === state.activeId));
@@ -266,10 +267,66 @@ function advanceWaitingImage() {
   if (next && !isScroll()) selectImage(next);
 }
 function requestNextRoamImage() {
-  if (!galleryCursors.ready || roamSwitch || nextImageWait.current || state.view !== 'feed') return;
+  if (!galleryCursors.ready || roamSwitch || nextImageWait.current || regenerateSubmitting || regeneratePendingJobId || state.view !== 'feed') return;
   if (!state.backends.length) { roamPlayback.pause(); showNotice(t("请先在设置中配置生图 API。"), true); return; }
+  anchorPrefetchDeferred = false;
   clearRoamError();
   nextImageWait.begin(state.activeId); renderArtifacts(); refillRoam();
+}
+async function regenerateRoamImage() {
+  if (state.view !== 'feed' || !state.currentImage || state.feedbackPending || roamWindowLoading || !!roamSwitch || regenerateSubmitting || !!regeneratePendingJobId) return;
+  if (!state.backends.length) { showNotice(t("请先在设置中配置生图 API。"), true); return; }
+  roamPlayback.pause();
+  if (isScroll()) scrollDriver?.freeze();
+  nextImageWait.cancel();
+  const previousDeferred = anchorPrefetchDeferred;
+  anchorPrefetchDeferred = true;
+  regenerateSubmitting = true;
+  state.regenerating = true;
+  changed();
+  try {
+    const result = await api('/api/roam/regenerate', { method: 'POST', body: JSON.stringify({ artifact_id: state.currentImage }) });
+    if (result.job && !state.jobs.some(job => job.id === result.job.id)) state.jobs.unshift(result.job);
+    regeneratePendingJobId = result.job?.id ?? null;
+    renderJobs(); renderArtifacts();
+    void refresh(true);
+  } catch (error) {
+    anchorPrefetchDeferred = previousDeferred;
+    regeneratePendingJobId = null; state.regenerating = false; changed();
+    showNotice(error.message, true);
+  } finally {
+    regenerateSubmitting = false;
+  }
+}
+async function settleRegenerate(revision) {
+  if (!regeneratePendingJobId || state.view !== 'feed') return;
+  const targetJobId = regeneratePendingJobId;
+  const job = state.jobs.find(item => item.id === targetJobId);
+  if (job && ['failed', 'cancelled', 'unknown'].includes(job.status)) {
+    regeneratePendingJobId = null; state.regenerating = false; renderArtifacts();
+    showNotice(job.error || t("重新生成失败。"), true);
+    return;
+  }
+  let found = state.artifacts.find(item => item.job_id === targetJobId);
+  if (!found && job?.status === 'completed') {
+    try {
+      const latest = await api(roamArtifactPath(state.activeId));
+      if (revision !== viewRevision || state.view !== 'feed' || regeneratePendingJobId !== targetJobId) return;
+      applyPage('feed', latest, { replace: true });
+      found = state.artifacts.find(item => item.job_id === targetJobId);
+    } catch (error) {
+      showNotice(error.message, true);
+      return;
+    }
+  }
+  if (found) {
+    regeneratePendingJobId = null; state.regenerating = false;
+    selectImage(found.id, 'feed');
+    if (isScroll()) state.roamSession = (state.roamSession || 0) + 1;
+    renderArtifacts();
+  } else if (job?.status === 'completed') {
+    regeneratePendingJobId = null; state.regenerating = false; renderArtifacts();
+  }
 }
 async function moveImage(direction, automatic = null) {
   if (state.feedbackPending || !galleryCursors.ready || roamWindowLoading || roamSwitch) return;
@@ -315,7 +372,7 @@ async function moveImage(direction, automatic = null) {
     else renderArtifacts();
     return;
   }
-  if (destination === null) { showNotice(items.length ? direction === 'newer' ? t("已经是最新的一张。") : state.pages[pageView()].hasMore ? t("已到已加载图片的末尾，请点击加载更早图片。") : t("已经是最早的一张。") : t("还没有可以浏览的图片。")); return; }
+  if (destination === null) { showNotice(items.length ? direction === 'newer' ? t("已经是最新的一张。") : state.pages[pageView()].hasMore ? t("已到已加载图片的末尾，请点击「更早图片」。") : t("已经是最早的一张。") : t("还没有可以浏览的图片。")); return; }
   state.activeId = items[destination].id; renderArtifacts(); refillRoam();
 }
 let feedbackMotionTimer;
@@ -380,7 +437,7 @@ async function feedback(value, toggle = true, animate = false) {
   state.feedbackPending = true;
   renderArtifacts();
   try {
-    if (state.view === 'liked' && nextValue === null && !await confirmAction(t("确定取消喜欢这张图片？取消后将从喜欢页面移除，保留 24 小时缓冲后再按清理规则处理。"))) return;
+    if (state.view === 'liked' && nextValue === null && !await confirmAction(t("确定取消喜欢这张图片？取消后将从喜欢页移除，保留 24 小时缓冲后再按清理规则处理。"))) return;
     const result = await api(`/api/artifacts/${encodeURIComponent(artifact.id)}/feedback`, { method: 'PUT', body: JSON.stringify({ value: nextValue }) }); state.feedbackRevision++; observeArtifactRevision(state, result.revision ?? result.artifact_revision); if (artifactRevision === state.artifactRevision) { const delta = Number(result.artifact.feedback === 1) - Number(artifact.feedback === 1); if (state.likedSort !== 'score' && matchesLikedTags(result.artifact, state.likedTags)) state.pages.liked.total += delta; replaceArtifact(result.artifact); } renderArtifacts();
     if (animate && state.view === 'feed' && state.currentImage === artifact.id) showFeedbackNotice(result.artifact.feedback, artifact.feedback);
     void recentUnlikes.invalidate();
@@ -441,7 +498,7 @@ async function feedbackGenerated(id, toggle = true, view = 'generate') {
   if (view === 'liked') state.likedError = ''; else state.generatedMutationError = '';
   state.feedbackPending = true; renderArtifacts();
   try {
-    if (view === 'liked' && value === null && !await confirmAction(t("确定取消喜欢这张图片？取消后将从喜欢页面移除，保留 24 小时缓冲后再按清理规则处理。"))) return;
+    if (view === 'liked' && value === null && !await confirmAction(t("确定取消喜欢这张图片？取消后将从喜欢页移除，保留 24 小时缓冲后再按清理规则处理。"))) return;
     const result = await api(`/api/artifacts/${encodeURIComponent(id)}/feedback`, { method: 'PUT', body: JSON.stringify({ value }) });
     state.feedbackRevision++;
     observeArtifactRevision(state, result.revision ?? result.artifact_revision);
@@ -470,7 +527,7 @@ async function clearGenerated() {
     state.generatedError = '';
   } catch (error) {
     if (committed) { state.generatedArtifacts = []; state.pages.generate.loaded = false; state.generatedLoaded = false; }
-    state.generatedMutationError = `${committed ? t("图片已处理，列表刷新失败") : t("清理失败")}：${error.message}`;
+    state.generatedMutationError = committed ? tr`图片已处理，列表刷新失败：${error.message}` : tr`清理失败：${error.message}`;
   } finally {
     state.generatedMutationPending = false; renderGeneratedResults(); await refresh(true);
   }
@@ -519,7 +576,7 @@ async function refresh(force = false) {
     if (view === 'generate' && !state.generatedMutationPending) { state.generatedLoaded = true; state.generatedError = ''; }
     if (view === 'liked' && state.likedSort !== 'score' && filterVersion === likedFilterVersion) state.likedError = '';
     renderJobs(); renderArtifacts();
-    if (state.view === 'feed') roamPlayback.retry();
+    if (state.view === 'feed') { roamPlayback.retry(); void settleRegenerate(viewRevision); }
   }
   catch (error) {
     if (view === 'liked' && filterVersion !== likedFilterVersion) return;
@@ -547,7 +604,7 @@ function openSettings() {
   setView('settings/backend');
 }
 function renderRoamBackends() { changed(); }
-const roamFields = ['recommendation_strength', 'strong_candidate_multiplier', 'candidate_count', 'prefetch_count', 'max_history_images', 'backend_id', 'playback_interval_seconds', 'playback_style', 'scroll_speed', 'liked_tags_only', 'prompt_mode', 'use_canvas_pool'];
+const roamFields = ['recommendation_strength', 'strong_candidate_multiplier', 'candidate_count', 'prefetch_count', 'max_history_images', 'backend_id', 'playback_interval_seconds', 'playback_style', 'scroll_speed', 'liked_tags_only', 'prompt_mode', 'use_canvas_pool', 'relax_enabled', 'relax_min_anchors', 'relax_pool_target', 'max_tags_limit'];
 state.roamDraft = Object.fromEntries(roamFields.map(key => [key, roamSettings[key]]));
 function roamDraftDirty() { return roamFields.some(key => String(state.roamDraft[key]) !== String(roamSettings[key])); }
 function beginRoamSwitch() {
@@ -555,6 +612,7 @@ function beginRoamSwitch() {
   roamSwitch = { resume: roamPlayback.playing, view: viewRevision };
   roamVersion++; viewRevision++;
   roamSwitch.view = viewRevision;
+  regeneratePendingJobId = null; state.regenerating = false;
   scrollDriver?.freeze(); roamPlayback.pause(); nextImageWait.cancel(); roamWindowLoading = false;
   renderArtifacts();
 }
@@ -565,7 +623,7 @@ function finishRoamSwitch() {
   refillRoam();
 }
 async function applyRoamSettings(settings, savedFields = []) {
-  const next = { ...settings, recommendation_strength: settings.recommendation_strength ?? 'standard', strong_candidate_multiplier: strongCandidateMultiplier(settings.strong_candidate_multiplier ?? 2), candidate_count: candidateCount(settings.candidate_count ?? 10), prefetch_count: prefetchCount(settings.prefetch_count ?? 2), max_history_images: maxHistoryImages(settings.max_history_images ?? 20), liked_tags_only: !!settings.liked_tags_only, prompt_mode: settings.prompt_mode ?? 'random', playback_interval_seconds: settings.playback_interval_seconds ?? 8 };
+  const next = { ...settings, recommendation_strength: settings.recommendation_strength ?? 'standard', strong_candidate_multiplier: strongCandidateMultiplier(settings.strong_candidate_multiplier ?? 2), candidate_count: candidateCount(settings.candidate_count ?? 10), prefetch_count: prefetchCount(settings.prefetch_count ?? 2), max_history_images: maxHistoryImages(settings.max_history_images ?? 20), liked_tags_only: !!settings.liked_tags_only, prompt_mode: settings.prompt_mode === 'along' ? 'along' : 'random', playback_interval_seconds: settings.playback_interval_seconds ?? 8, relax_enabled: settings.relax_enabled !== false, relax_min_anchors: relaxMinAnchors(settings.relax_min_anchors ?? 4), relax_pool_target: relaxPoolTarget(settings.relax_pool_target ?? 60), max_tags_limit: maxTagsLimit(settings.max_tags_limit ?? 45) };
   next.playback_style ??= 'single'; next.scroll_speed ??= 'normal';
   const displayChanged = next.playback_style !== roamSettings.playback_style;
   if (displayChanged) { scrollDriver?.freeze(); roamPlayback.pause(); nextImageWait.cancel(); }
@@ -668,7 +726,7 @@ async function submitRoamSettings() {
   state.roamSaving = true; changed();
   try {
     const draft = state.roamDraft;
-    const payload = { recommendation_strength: draft.recommendation_strength, strong_candidate_multiplier: strongCandidateMultiplier(draft.strong_candidate_multiplier), candidate_count: candidateCount(draft.candidate_count), prefetch_count: prefetchCount(draft.prefetch_count), max_history_images: maxHistoryImages(draft.max_history_images), backend_id: draft.backend_id, playback_interval_seconds: draft.playback_style === "scroll" ? roamSettings.playback_interval_seconds : playbackInterval(draft.playback_interval_seconds), playback_style: draft.playback_style, scroll_speed: draft.scroll_speed, liked_tags_only: draft.liked_tags_only, prompt_mode: draft.prompt_mode, use_canvas_pool: draft.use_canvas_pool };
+    const payload = { recommendation_strength: draft.recommendation_strength, strong_candidate_multiplier: strongCandidateMultiplier(draft.strong_candidate_multiplier), candidate_count: candidateCount(draft.candidate_count), prefetch_count: prefetchCount(draft.prefetch_count), max_history_images: maxHistoryImages(draft.max_history_images), backend_id: draft.backend_id, playback_interval_seconds: draft.playback_style === "scroll" ? roamSettings.playback_interval_seconds : playbackInterval(draft.playback_interval_seconds), playback_style: draft.playback_style, scroll_speed: draft.scroll_speed, liked_tags_only: draft.liked_tags_only, prompt_mode: draft.prompt_mode, use_canvas_pool: draft.use_canvas_pool, relax_enabled: !!draft.relax_enabled, relax_min_anchors: draft.relax_enabled ? relaxMinAnchors(draft.relax_min_anchors) : roamSettings.relax_min_anchors, relax_pool_target: draft.relax_enabled ? relaxPoolTarget(draft.relax_pool_target) : roamSettings.relax_pool_target, max_tags_limit: maxTagsLimit(draft.max_tags_limit) };
     await saveRoamSettings(payload); notifySuccess(() => t('已保存漫游设置。'), { id: 'roam-settings' }); await refresh(true);
   } catch (error) { notifyError(error.message, { id: 'roam-settings' }); }
   finally { state.roamSaving = false; changed(); }
@@ -694,7 +752,7 @@ async function bootstrap() {
     if (!roamSettingsLoaded) await loadRoamSettings();
     publishUiState({ ready: true });
   } catch (error) {
-    notifyError(() => tr`无法读取平台数据：${error.message}`, {
+    notifyError(() => tr`无法读取应用数据：${error.message}`, {
       id: 'app-bootstrap',
       action: { label: () => t('重试'), onClick: () => void bootstrap() },
     });
@@ -704,7 +762,7 @@ async function bootstrap() {
 async function loadHistorySettings() {
   historyLoading = true;
   state.historyBusy = true; changed();
-  historyNotice(() => t("正在读取清理设置…"), false, 'info');
+  historyNotice(() => t("正在读取图片清理设置…"), false, 'info');
   try {
     const result = await api('/api/settings/history');
     state.historyDraft = String(retentionDays(result.unliked_retention_days));
@@ -725,7 +783,7 @@ async function saveHistory() {
     state.historyDraft = String(retentionDays(result.unliked_retention_days));
     historyLoaded = true;
     if (observeArtifactRevision(state, result.artifact_revision)) renderArtifacts();
-    historyNotice(() => days ? tr`已保存：未标记喜欢的图片保留 ${days} 天。` : t("已关闭自动清理。"));
+    historyNotice(() => days ? tr`已保存：未标记喜欢的图片保留 ${days} 天。` : t("已关闭过期清理。"));
     await refresh(true);
   } catch (error) { historyNotice(error.message, true); }
   finally { state.historyBusy = false; changed(); }
@@ -740,7 +798,14 @@ const commands = {
   'liked-more': () => { if (state.view === 'liked') return loadMore(); },
   'liked-refresh': () => { if (state.likedSort === 'score') return likedRanking.load(state.likedTags, true); state.likedError = ''; return refresh(true); },
   'liked-feedback': value => feedbackGenerated(value.id, value.toggle !== false, 'liked'),
-  'roam-playback-toggle': () => { if (isScroll()) { scrollDriver?.freeze(); if (roamPlayback.playing) { nextImageWait.cancel(); renderArtifacts(); } } roamPlayback.toggle(); },
+  'roam-playback-toggle': () => {
+    if (isScroll()) { scrollDriver?.freeze(); if (roamPlayback.playing) { nextImageWait.cancel(); renderArtifacts(); } }
+    roamPlayback.toggle();
+    if (roamPlayback.playing && !regenerateSubmitting && !regeneratePendingJobId && anchorPrefetchDeferred) {
+      anchorPrefetchDeferred = false;
+      refillRoam();
+    }
+  },
   'before-update': () => !(localGeneration.model.data.dirty || localGeneration.model.data.busy || generation.dirty || backendSettings.dirty || promptSettings.model.data.dirty || promptSettings.model.data.signingIn || canvasPools.model.data.dirty || canvasPools.model.data.busy || roamDraftDirty() || getUiState().editorDirty),
   'updating': () => { applicationUpdating = true; roamPlayback.pause(); },
   'update-finished': () => { applicationUpdating = false; return refresh(true); },
@@ -786,6 +851,9 @@ function scrollFrame(frame) {
   if (!frame.focus || !state.artifacts.some(item => item.id === frame.focus)) return;
   saveRoamView(galleryCursors.watch(frame.focus));
   if (state.activeId !== frame.focus) {
+    const previousIndex = state.artifacts.findIndex(item => item.id === state.activeId);
+    const nextIndex = state.artifacts.findIndex(item => item.id === frame.focus);
+    if (previousIndex >= 0 && nextIndex >= 0 && nextIndex < previousIndex) anchorPrefetchDeferred = false;
     selectImage(frame.focus, 'feed'); renderArtifacts(); refillRoam();
   }
   if (frame.ready && !state.imageReady) imageLoaded({ id: frame.focus, width: frame.width, height: frame.height });
@@ -817,7 +885,7 @@ function mount(refs) {
   disposers.push(bindUiCommands(commands));
   listen(window, 'beforeunload', event => { if (!commands['before-update']()) { event.preventDefault(); event.returnValue = ''; } });
 listen(document, 'keydown', (event) => {
-  const action = keyboardAction(event, { editing: !!event.target.closest('input,textarea,select,[data-help],[role=combobox],[role=listbox],[role=option],[role=checkbox],[role=radio],[role=tab],[role=dialog],[data-slot=select-content],[data-slot=popover-content],[contenteditable]:not([contenteditable="false"])'), dialogOpen: !!document.querySelector('dialog[open],[role=dialog][data-state=open],[role=alertdialog]'), view: state.view, immersive: immersive.active, feedbackPending: state.feedbackPending });
+  const action = keyboardAction(event, { ...keyboardTargetContext(event.target), dialogOpen: !!document.querySelector('dialog[open],[role=dialog][data-state=open]:not([data-slot=popover-content]),[role=alertdialog]'), view: state.view, immersive: immersive.active, feedbackPending: state.feedbackPending });
   if (!action) return;
   event.preventDefault();
   if (action === 'shortcuts') emitSignal('toggle-shortcuts');
@@ -829,6 +897,8 @@ listen(document, 'keydown', (event) => {
     if (state.currentImage) commands['roam-playback-toggle']();
   } else if (action === 'anchors') {
     if (state.currentImage) emitSignal('toggle-roam-anchors');
+  } else if (action === 'regenerate') {
+    if (state.currentImage) void regenerateRoamImage();
   } else if (action === 'info') {
     if (state.currentImage) emitSignal('toggle-image-info');
   } else if (action === 'immersive') {
@@ -845,7 +915,7 @@ disposers.push(subscribeUiActions((name, value) => { if (name === 'navigate') se
 listen(document, 'visibilitychange', () => { if (applicationUpdating) return; if (document.hidden) { scrollDriver?.freeze(); roamPlayback.pause(); } else { loadRoamSettings({ preserveDraft: true }); refresh(true); } });
 void bootstrap().then(() => { if (!disposed) { updateRuleControls(); connectEvents(); } });
 function syncTheme() {
-  return loadTheme().catch(error => emitSignal('theme-error', tr`主题读取失败：${error.message}`));
+  return loadTheme().catch(error => emitSignal('theme-error', tr`通用设置读取失败：${error.message}`));
 }
 function connectEvents() {
   if (!window.EventSource || eventSource) return;
@@ -908,7 +978,7 @@ disposers.push(onSignal('language-changed', () => { changed(); generation.model.
   };
 }
 return { model, generation, backendSettings, promptSettings, canvasPools, localGeneration, recentUnlikes, restoreLike, startRoamFromLiked, mount, commands, setPrivacy, setView, setSettingsSection, openSettings, moveImage, feedback,
-  requestNextRoamImage, imageLoaded, imageFailed, cancelJob, jobPager, saveHistory, submitRoamSettings,
+  requestNextRoamImage, regenerateRoamImage, imageLoaded, imageFailed, cancelJob, jobPager, saveHistory, submitRoamSettings,
   scrollFrame, scrollMore,
   bindScroll(driver) { scrollDriver = driver; return () => { if (scrollDriver === driver) scrollDriver = null; }; },
   pauseScroll() { roamPlayback.pause(); if (nextImageWait.current) { nextImageWait.cancel(); renderArtifacts(); } },

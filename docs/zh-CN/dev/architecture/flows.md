@@ -46,7 +46,7 @@ Host 在配置存储旁组装 `store/canvas_pools.py`；App 提供增删改查�
 
 ChatGPT 连接使用官方[开源应用登录流程](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)。Host 提供本地控制接口，Prompting 适配器管理短时回环监听、授权和服务商传输，`store/chatgpt.py` 负责受保护的凭据文件。PyJWT 与 cryptography 校验 RS256 签名、issuer、audience、到期时间和 nonce；跨进程刷新串行执行。Responses 使用 `store:false`、`stream:true`、developer 指令和 JSON 输出，只有 `response.completed` 才表示成功。失败不切换到 API Key 计费。账号模型发现只保留 `visibility:list`，沿用服务商顺序。
 
-漂流不传此前文本；顺流传入之前的标签与文本，要求尽量少改措辞，标签不变时复用兼容文本；停泊在标签输入与生图/LLM 配置签名匹配时复用完整文本，否则先初始化一次。参考来自预取链最近选中的组合，找不到时使用当前图。LLM 指令引导语义与结构保持，校验只检查形状和大小，不验证真实含义。
+漂流不传此前文本；顺流传入之前的标签与文本，要求尽量少改措辞，标签不变时复用兼容文本。参考来自预取链最近选中的组合，找不到时使用当前图。LLM 指令引导语义与结构保持，校验只检查形状和大小，不验证真实含义。
 
 漫游在设置锁外异步准备，通过 `preparing_prompt:true` 报告状态；重复 ensure 共享进行中的准备。入队前，App 再次检查 epoch 与生图配置。失败暂停该 epoch；完整保存漫游设置会明确开启新 epoch 并允许重试，即使提交值完全不变。健康 epoch 下的普通保存仍保留准备与预取。已持久化为尝试过却没有结果的转换，重启后不自动重复；已完成结果可直接恢复，无需再次调用服务。
 
@@ -96,9 +96,17 @@ sequenceDiagram
 
 ComfyUI 建立连接失败属于确定的提交失败并释放名额。不确定任务始终不重发：Task 按请求 ID 查询后端队列和历史；查询成功且未找到时释放名额，保留不确定记录以继续恢复迟到结果；查询失败时保留占用。
 
-切换偏好范围、漫游方式或锚点时，App 经 Store 保存设置与预取失效状态，迟到产物隐藏。顺流从实际选中组合继续，停泊复用整组提示词；候选、推荐和任务之间始终不直接交互。
+切换偏好范围、漫游方式或锚点时，App 经 Store 保存设置与预取失效状态，迟到产物隐藏。App 将 `pinned_positive`、`excluded_positive`、`pinned_types`、宽松回退参数（`relax_enabled`、`relax_min_anchors`、`relax_pool_target`）及 `max_tags_limit` 作为 Candidate 约束传入；词库包含标签分类时 Candidate 会叠加类型覆盖多样性权重。顺流从实际选中组合继续。候选、推荐和任务之间始终不直接交互。
+
+**漫游重新生成**（`POST /api/roam/regenerate`）由 App 读取可见漫游图的 `positive`/`negative`/`prompt_snapshot`/`candidate`，在当前 epoch 下以 `seed: -1` 直接入队 1 个任务（使用固定画幅、兼容原图尺寸或画幅池），跳过 Candidate、Recommendation 与 LLM 转换且不清空预取；浏览器会延迟自动预取，直到继续向后浏览或重新开启自动播放。**从此漫游**（`POST /api/roam/start`）在 Store 中写入 `roam_origins` 引用，用原图源标签（排除预设固定词）替换手动锚点，并清除 `excluded_positive`、`pinned_types` 和 `pinned_canvas`。
 
 当前设置版本失败、状态不确定或取消时暂停预取。保存完整漫游设置可解除暂停；修正并保存当前漫游后端也可恢复。保留历史图片和任务，不自动重提旧失败任务。详情见[漫游指南](../../guides/roam.md)、[预取接口](../reference/api/roam.md)。
+
+## 图片预览
+
+生成、喜欢和最近取消喜欢网格以 `thumbnail=1` 请求既有图片接口。Host 将选项传给 App，App 复用 Task 的 `cache_image` 获取活动产物的本地原图（含历史远程结果），再经 Store 的 `ThumbnailCache` 返回 480px WebP。原图查看与下载沿用既有读取路径。
+
+Store 负责转换、缓存文件及删除。缓存未命中在线程中执行（最多 2 个并发转换），同图并发请求共享任务；编码在进入存储写事务前完成，随后重新校验活动图片并在删除墓碑与清理共用的事务边界内原子发布。既有删除队列按产物 ID 删除预览，共享原图时仍保留其他产物的预览。App 在关闭时等待活跃转换结束；该派生缓存不新增数据库列或生图任务。
 
 ## 反馈与后台学习
 

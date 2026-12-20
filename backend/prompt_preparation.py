@@ -35,7 +35,7 @@ class PromptPreparation:
             settings = await asyncio.to_thread(self.store.settings, llm_id)
             signature = fingerprint({'backend': backend, 'llm_revision': settings['revision']})
             if previous and previous.get('rendered', {}).get('signature') == signature:
-                if all(previous.get(k) == semantic[k] for k in semantic) and mode in ('along', 'stay'):
+                if all(previous.get(k) == semantic[k] for k in semantic) and mode == 'along':
                     return previous['rendered']
             else:
                 previous = None

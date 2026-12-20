@@ -235,11 +235,9 @@ class TagTypesTests(unittest.IsolatedAsyncioTestCase):
                     roam = await ok.json()
                     self.assertEqual(roam["pinned_types"], ["builtin:appearance:hair", custom["id"]])
 
-                    # Stay mode blocks pinned_types mutation.
-                    await client.put("/api/settings/roam", json={"prompt_mode": "stay"})
-                    blocked = await client.put("/api/settings/roam", json={"pinned_types": []})
-                    self.assertEqual(blocked.status, 400)
-                    await client.put("/api/settings/roam", json={"prompt_mode": "random"})
+                    # Legacy stay mode is removed and rejected.
+                    rejected_stay = await client.put("/api/settings/roam", json={"prompt_mode": "stay"})
+                    self.assertEqual(rejected_stay.status, 400)
 
                     # Deleting custom type automatically prunes it from persisted pinned_types.
                     deleted = await client.delete(f"/api/candidate/tag-types/{custom['id']}", json={})

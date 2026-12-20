@@ -55,6 +55,7 @@ export function NetworkSettings() {
         {t('允许同一局域网的设备访问')}{busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
       </Label>
       {status && !status.can_configure && <p className="text-sm text-muted-foreground">{t('请在运行 Pictide 的电脑上通过本机地址配置。')}</p>}
+      {status && status.can_configure && !status.available && <p className="text-sm text-muted-foreground">{t('此实例无法切换网络监听。')}</p>}
       {error && <IconButton icon={RefreshCw} label={t('重试')} disabled={busy} onClick={() => void load()} />}
       {status?.enabled && <>
         {status.urls.length > 1 && <Select value={url} onValueChange={setSelected}>
@@ -67,7 +68,7 @@ export function NetworkSettings() {
             <IconButton icon={Copy} label={t('复制访问地址')} onClick={() => void copy()} />
             <IconButton icon={busy ? LoaderCircle : RefreshCw} className={busy ? '[&_svg]:animate-spin' : ''} label={t('刷新访问地址')} disabled={busy} onClick={() => void load()} />
           </div>
-          <div data-tooltip={t('地址对应本机的不同网卡。手机连接同一局域网后扫码，连接受阻时检查防火墙的专用网络权限。')}>
+          <div data-tooltip={t('地址对应本机网卡；手机连接同一局域网后扫码，连接受阻时检查防火墙的专用网络权限。')}>
             <QRCodeSVG value={url} size={160} marginSize={4} title={t('手机扫码访问 Pictide')} className="max-w-full rounded-md" />
           </div>
         </> : <p className="text-sm text-muted-foreground">{t('未找到局域网地址，请检查网络后刷新。')}</p>}

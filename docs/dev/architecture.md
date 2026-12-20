@@ -29,7 +29,7 @@ flowchart TD
     App <--> Rules
     App <--> Rec
     App --> Prompt["Prompt conversion: selected tags to natural-language text"]
-    Prompt --> LLM["OpenAI-compatible text API"]
+    Prompt --> LLM["OpenAI-compatible API / ChatGPT Responses"]
     App <--> Jobs
     Jobs --> Backend
     Backend --> Comfy
@@ -60,7 +60,7 @@ pictide/
     paths.py                   Data paths and this process's runtime environment
     runtime_logging.py         Bounded logs, exception capture, and startup output cleanup
     network.py                 Shared system proxy selection and synchronous resource transport
-    candidate/                 Read-only co-occurrence libraries, presets, continuous-change budget, offline import
+    candidate/                 Read-only co-occurrence libraries, presets, continuous-change budget, quorum relaxation, tag types
     recommendation/            Combination features, MiniLM, Bayesian scoring and learning
     prompting/                 Natural-language conversion, text API protocols and ChatGPT sessions
     prompt_preparation.py      App-owned conversion reuse, serialization, and freshness checks
@@ -100,6 +100,7 @@ pictide/
 | App | `backend/application.py` | Connects Candidate, Recommendation, Task, and Store; orchestrates the roam buffer, settings versions, and pause conditions |
 | Rules | `backend/candidate/` | Read-only libraries, co-occurrence presets and candidate generation, sequence budgets; does not call generation services |
 | Rec | `backend/recommendation/` | Complete-combination scoring, tag feature encoding, and positive/negative preference learning; does not generate candidates or call generation services |
+| Prompt / LLM | `backend/prompting/`, `backend/prompt_preparation.py` | Natural-language conversion, OpenAI-compatible and ChatGPT Responses protocols, serialization, and preparation reuse |
 | Jobs | `backend/task/` | Task state, idempotency, recovery, cancellation, and artifact association; depends on generation and storage interfaces |
 | Backend / Comfy / Cloud | `backend/generation/` | Registers adapters and capabilities; prepares requests, submits, queries when supported, and reads image outputs |
 | Store / DB | `backend/store/` | SQLite and file storage, atomic feedback, image–prompt associations, and lazy cleanup |

@@ -67,8 +67,7 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
   const pinnedTypeSet = new Set(pinnedTypes);
   const terms: string[] = anchorTerms(positive, pins, settings.preset_base_positive, exclusions);
   const count = pins.length + exclusions.length + pinnedTypes.length;
-  const locked = settings.prompt_mode === "stay";
-  const disabled = !ready || locked || pending !== null;
+  const disabled = !ready || pending !== null;
   const suggestionsOpen = searchOpen && open && !disabled && facts.route === "feed";
   const { matches, error: searchError, loading } = useVocabularySearch(query, suggestionsOpen);
   const { tagTypes } = useTagTypes(open);
@@ -98,10 +97,10 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
       if (previousPins.current !== null) anchorRevision.current++;
       previousPins.current = signature;
     }
-    publishUiState({ anchorOpen: open, anchorCount: pins.length + pinnedTypes.length, anchorsEditable: ready && !locked && pending === null, anchorRevision: anchorRevision.current });
-  }, [open, ready, locked, pending, signature]);
+    publishUiState({ anchorOpen: open, anchorCount: pins.length + pinnedTypes.length, anchorsEditable: ready && pending === null, anchorRevision: anchorRevision.current });
+  }, [open, ready, pending, signature]);
   const save = async (text: string | null, exclude = false) => {
-    if (!ready || locked || pending !== null) return false;
+    if (!ready || pending !== null) return false;
     const key = text === null ? "" : anchorKey(text);
     const nextPins = text === null ? [] : pins.filter(value => anchorKey(value) !== key);
     const nextExclusions = text === null ? [] : exclusions.filter(value => anchorKey(value) !== key);
@@ -116,7 +115,7 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
     finally { setPending(null); }
   };
   const toggleType = async (typeId: string) => {
-    if (!ready || locked || pending !== null) return false;
+    if (!ready || pending !== null) return false;
     const nextTypes = pinnedTypeSet.has(typeId)
       ? pinnedTypes.filter(id => id !== typeId)
       : [...pinnedTypes, typeId];
@@ -144,7 +143,7 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
   const content = <>
     <div className="roam-anchor-heading">
       <span className="font-medium">{t("锚点")}</span><Badge variant="secondary">{count}</Badge>
-      <HelpTip text={locked ? t("停泊保持整组提示词，切换漫游方式后可编辑锚点。") : t("点击固定标签，右键排除标签。修改后清空旧预取。")} />
+      <HelpTip text={t("点击固定标签，右键排除标签。修改后清空旧预取。")} />
       <div className="ml-auto flex items-center gap-1">
         {showTypeToggle && <Button variant={typeView ? "secondary" : "ghost"} size="icon-sm"
           aria-label={typeView ? t("隐藏类型视图") : t("显示类型视图")} aria-pressed={typeView}
@@ -164,7 +163,7 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
             onValueChange={text => { setQuery(text); setSearchOpen(true); navigating.current = false; }}
             onFocus={() => setSearchOpen(true)} onClick={() => setSearchOpen(true)} aria-expanded={suggestionsOpen}
             aria-label={t("添加锚点")} placeholder={t("输入提示词，回车添加")}
-            data-tooltip={t("输入完整提示词并回车添加，也可选择词库匹配项。")} data-tooltip-hover-only=""
+            data-tooltip={t("输入完整提示词并回车添加，也可选择词库标签或标签类型。")} data-tooltip-hover-only=""
             disabled={disabled} onKeyDown={event => {
               if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
                 if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); }
@@ -317,6 +316,10 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
   </>;
   const panel = immersive ? <ImageToolbarPopover immersive triggerRef={triggerRef}
     className="roam-anchors roam-anchor-popover" aria-label={t("锚点")}
+    onOpenAutoFocus={event => {
+      event.preventDefault();
+      (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+    }}
     onInteractOutside={event => {
       const target = event.target instanceof Element ? event.target : null;
       // Keep editing while navigating/rating images from the same toolbar.

@@ -23,10 +23,12 @@ The vocabulary shapes prompt combinations; the model and image service also shap
 
 To switch an existing installation or prepare first launch offline, download the vocabulary you want:
 
-- [filtered](https://github.com/Lykr/pictide/releases/download/corpus-editions-fa4d623c2a7d32d2569a3e1657e4aa5b1f6937284cc42091d60c1bcc8d899c5b/pictide-vocabulary-filtered.sqlite3)
-- [all-ratings](https://github.com/Lykr/pictide/releases/download/corpus-editions-fa4d623c2a7d32d2569a3e1657e4aa5b1f6937284cc42091d60c1bcc8d899c5b/pictide-vocabulary-all-ratings.sqlite3)
+- [filtered](https://github.com/Lykr/pictide/releases/download/corpus-editions-ae66f4f4064b5daf85ac1304acdd82ea55be3df60e1882917f63b0c2d7ec0965/pictide-vocabulary-filtered.sqlite3)
+- [all-ratings](https://github.com/Lykr/pictide/releases/download/corpus-editions-ae66f4f4064b5daf85ac1304acdd82ea55be3df60e1882917f63b0c2d7ec0965/pictide-vocabulary-all-ratings.sqlite3)
 
-Open **Prompts → Library → Upload** and select the downloaded `.sqlite3` file. Uploading selects it automatically. Both editions can coexist; use the library list to switch later.
+Current editions include built-in Danbooru tag types (`tag_types`) for grouped Anchors and tag-type pinning. If an existing installation uses an older library without tag types, download and upload a current edition to enable them.
+
+Open **Prompts → Library → Upload** and select the downloaded `.sqlite3` or `.sqlite3.gz` file. Uploading selects it automatically. Both editions can coexist; use the library list to switch later.
 
 Switching applies to future prompt generation. Your presets, existing images, and tasks remain.
 

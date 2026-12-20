@@ -5,11 +5,17 @@ import math
 import random
 import secrets
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Sequence
 
 from .errors import CandidateError
-from .expansion import PreparedGeneration
+from .expansion import (
+    PreparedGeneration,
+    RELAX_MIN_ANCHORS,
+    RELAX_POOL_TARGET,
+    implicit_conflict_limit,
+    is_pair_conflict,
+)
 from .rounds import integer, validate_options, prepare_rounds
 
 DEFAULT_DOCUMENT = dict(base_positive=[], base_negative=[], min_tags=10, max_tags=30,
@@ -223,7 +229,8 @@ class CandidateService:
                 anchors.append(tag)
         return terms, anchors
 
-    def _reference_variable(self, document, reference, fixed, anchors, allowed_ids):
+    def _reference_variable(self, document, reference, fixed, anchors, allowed_ids,
+                            *, relax_enabled=True, relax_min_anchors=RELAX_MIN_ANCHORS):
         """Resolve the actual prior positive combination against today's preset and vocabulary."""
         texts = [term["text"].strip().replace("_", " ") for term in reference["terms"]
                  if term["channel"] == "positive"]
@@ -247,13 +254,38 @@ class CandidateService:
         if any(keyword_text(tag["name"]) in excluded_terms or
                matches_blocked_keyword(tag["name"], document["blocked_keywords"]) for tag in variable):
             return None
+        status = self.dataset_status() if relax_enabled else None
+        product_limit = (
+            implicit_conflict_limit(status.get("post_count", 0), status.get("min_cooccurrence", 0))
+            if status is not None else None
+        )
         existing = list(anchors)
         for tag in variable:
             pairs = self.store.pair_relations(tag["id"], [other["id"] for other in existing])
-            if any(other["id"] not in pairs or
-                   pairs[other["id"]]["pmi"] < document["pmi_threshold"] or
-                   pairs[other["id"]]["count"] < document["min_cooccurrence"] for other in existing):
-                return None
+            if not relax_enabled or len(existing) < relax_min_anchors:
+                if any(other["id"] not in pairs or
+                       pairs[other["id"]]["pmi"] < document["pmi_threshold"] or
+                       pairs[other["id"]]["count"] < document["min_cooccurrence"] for other in existing):
+                    return None
+            else:
+                if any(
+                    is_pair_conflict(
+                        pairs[other["id"]]["pmi"] if other["id"] in pairs else None,
+                        other["post_count"],
+                        tag["post_count"],
+                        product_limit,
+                    )
+                    for other in existing
+                ):
+                    return None
+                qualified = sum(
+                    1 for other in existing
+                    if other["id"] in pairs
+                    and pairs[other["id"]]["pmi"] >= document["pmi_threshold"]
+                    and pairs[other["id"]]["count"] >= document["min_cooccurrence"]
+                )
+                if qualified < 2:
+                    return None
             existing.append(tag)
         return variable
 
@@ -310,6 +342,8 @@ class CandidateService:
         excluded_terms = {keyword_text(term["text"]) for term in prepared.negative}
         excluded_terms.update(document.get("excluded_positive", ()))
         reason = "target_length"
+        tag_type_map = None
+        type_counts = None
         while fixed_count + len(variable) < cap:
             if work[0] <= 0:
                 return variable, "search_limit"
@@ -326,7 +360,32 @@ class CandidateService:
                            not matches_blocked_keyword(tag["name"], document["blocked_keywords"])]
             if not choices:
                 return variable, "no_eligible_tags"
-            chosen = rng.choices([item[0] for item in choices], [item[1] for item in choices], k=1)[0]
+            if tag_type_map is None:
+                tag_type_map = prepared.tag_types()
+                if tag_type_map:
+                    type_counts = Counter()
+                    for tag in anchors:
+                        type_counts.update(tag_type_map.get(tag["id"], ()))
+                    for tag in variable:
+                        if not tag.get("custom"):
+                            type_counts.update(tag_type_map.get(tag["id"], ()))
+            damp_frequency = prepared.relax_enabled and (state.is_relaxed or len(state.anchors) >= prepared.relax_min_anchors)
+            if tag_type_map or damp_frequency:
+                weights = []
+                for tag, weight in choices:
+                    if tag_type_map:
+                        types = tag_type_map.get(tag["id"], ())
+                        if types:
+                            covered = max(type_counts[type_id] for type_id in types)
+                            weight *= 2.0 if covered == 0 else 1.0 / (1.0 + covered)
+                    if damp_frequency:
+                        weight /= math.log2(max(4, tag["post_count"]))
+                    weights.append(weight)
+            else:
+                weights = [item[1] for item in choices]
+            chosen = rng.choices([item[0] for item in choices], weights, k=1)[0]
+            if tag_type_map:
+                type_counts.update(tag_type_map.get(chosen["id"], ()))
             variable.append(chosen)
             if fixed_count + len(variable) < cap and work[0] > 0:
                 state.add(chosen)
@@ -388,14 +447,21 @@ class CandidateService:
                 self._sequence_cache.popitem(last=False)
             return variable, reason, changes
 
-    def _prepare_generation(self, payload, allowed_positive_tag_ids=None, previous_candidate=None, *, excluded_positive=(), pinned_types=()):
+    def _prepare_generation(self, payload, allowed_positive_tag_ids=None, previous_candidate=None, *, excluded_positive=(), pinned_types=(),
+                            relax_enabled=True, relax_min_anchors=RELAX_MIN_ANCHORS, relax_pool_target=RELAX_POOL_TARGET):
         options = validate_options(payload)
-        document = validate_document(options.get("document") if "document" in options else
-                                     self.load_preset(options["preset_id"])["document"])
-        if excluded_positive:
-            excluded = {keyword_text(text) for text in excluded_positive}
-            document["base_positive"] = [text for text in document["base_positive"]
-                                         if keyword_text(text) not in excluded]
+        raw_document = options.get("document") if "document" in options else self.load_preset(options["preset_id"])["document"]
+        excluded = {keyword_text(text) for text in excluded_positive} if excluded_positive else set()
+        if excluded and isinstance(raw_document, dict) and isinstance(raw_document.get("base_positive"), list):
+            raw_document = {
+                **raw_document,
+                "base_positive": [
+                    text for text in raw_document["base_positive"]
+                    if not isinstance(text, str) or keyword_text(text) not in excluded
+                ],
+            }
+        document = validate_document(raw_document)
+        if excluded:
             document["excluded_positive"] = sorted(excluded)
         resolved_types = []
         raw_types = pinned_types or payload.get("pinned_types") or ()
@@ -416,10 +482,13 @@ class CandidateService:
         source_id = "danbooru:pmi-v2:general+ratings:min100:pair10:" + (dataset.get("revision") or dataset.get("source") or "local")
         fixed, anchors = self._fixed(document["base_positive"], "positive", source_id)
         negative, _ = self._fixed(document["base_negative"], "negative", source_id)
-        previous = (self._reference_variable(document, previous_candidate, fixed, anchors, allowed_positive_tag_ids)
+        previous = (self._reference_variable(document, previous_candidate, fixed, anchors, allowed_positive_tag_ids,
+                                             relax_enabled=relax_enabled, relax_min_anchors=relax_min_anchors)
                     if previous_candidate is not None else None)
         return PreparedGeneration(self.store, document, source_id, fixed, anchors, negative,
-                                  allowed_positive_tag_ids, previous, pinned_types=resolved_types)
+                                  allowed_positive_tag_ids, previous, pinned_types=resolved_types,
+                                  relax_enabled=relax_enabled, relax_min_anchors=relax_min_anchors,
+                                  relax_pool_target=relax_pool_target)
 
     def generate(self, payload, *, allowed_positive_tag_ids=None, previous_candidate=None):
         prepared = self._prepare_generation(payload, allowed_positive_tag_ids, previous_candidate)

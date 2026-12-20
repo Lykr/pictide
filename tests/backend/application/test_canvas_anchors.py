@@ -88,7 +88,8 @@ class CanvasAnchorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_prompt_anchor_mode_does_not_lock_canvas_and_migration_preserves_state(self):
         await self.setup_pool()
-        await self.put({'pinned_positive': ['garden'], 'prompt_mode': 'stay'})
+        await self.put({'pinned_positive': ['garden'], 'prompt_mode': 'along'})
+        await self.put({'prompt_mode': 'stay'}, status=400)
         size = {'width': 832, 'height': 1216}
         await self.put({'pinned_canvas': size})
         await self.put({'playback_interval_seconds': 10})

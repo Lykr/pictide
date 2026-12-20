@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prefetchCount, maxHistoryImages, createRefillCoordinator, isTemporaryRefillError, mergeRoamDraft, likedTagsWait, roamGenerationChanged } from '../../src/controllers/roam-controls.mjs';
+import { prefetchCount, maxHistoryImages, relaxMinAnchors, relaxPoolTarget, maxTagsLimit, createRefillCoordinator, isTemporaryRefillError, mergeRoamDraft, likedTagsWait, roamGenerationChanged } from '../../src/controllers/roam-controls.mjs';
 
 test('prefetch counts accept disabled or bounded integer targets', () => {
   for (const value of [0, '0', 3, '20']) assert.equal(prefetchCount(value), Number(value));
@@ -92,7 +92,7 @@ test('empty liked pool only stops an actual next-image wait with no ready pictur
 
 test('only prompt-affecting options invalidate the prefetched window', () => {
   const previous = { liked_tags_only: false, prompt_mode: 'random', backend_id: 'a', preset_id: 'one', playback_interval_seconds: 5, prefetch_count: 2 };
-  for (const patch of [{ prompt_mode: 'along' }, { prompt_mode: 'stay' }, { liked_tags_only: true }, { backend_id: 'b' }, { preset_id: 'two' }]) {
+  for (const patch of [{ prompt_mode: 'along' }, { liked_tags_only: true }, { backend_id: 'b' }, { preset_id: 'two' }]) {
     assert.equal(roamGenerationChanged(previous, { ...previous, ...patch }), true);
   }
   assert.equal(roamGenerationChanged(previous, { ...previous, playback_interval_seconds: 10, prefetch_count: 4 }), false);
@@ -100,7 +100,21 @@ test('only prompt-affecting options invalidate the prefetched window', () => {
 
 test('saved mode synchronizes without overwriting an unrelated scope draft', () => {
   const previous = { prompt_mode: 'random', liked_tags_only: false, prefetch_count: 0 };
-  const saved = { prompt_mode: 'stay', liked_tags_only: false, prefetch_count: 0 };
+  const saved = { prompt_mode: 'along', liked_tags_only: false, prefetch_count: 0 };
   const draft = { prompt_mode: 'random', liked_tags_only: true, prefetch_count: '3' };
-  assert.deepEqual(mergeRoamDraft(previous, saved, draft, ['prompt_mode']), { prompt_mode: 'stay', liked_tags_only: true, prefetch_count: '3' });
+  assert.deepEqual(mergeRoamDraft(previous, saved, draft, ['prompt_mode']), { prompt_mode: 'along', liked_tags_only: true, prefetch_count: '3' });
+});
+
+test('relaxation controls validate bounds and invalidate prefetched results', () => {
+  for (const value of [2, '2', 4, '50']) assert.equal(relaxMinAnchors(value), Number(value));
+  for (const value of ['', ' ', 1, 51, 2.5, 'no', Infinity, null, true, []]) assert.throws(() => relaxMinAnchors(value), /relaxation anchor threshold/i);
+  for (const value of [10, '10', 60, '500']) assert.equal(relaxPoolTarget(value), Number(value));
+  for (const value of ['', ' ', 9, 501, 10.5, 'no', Infinity, null, false, []]) assert.throws(() => relaxPoolTarget(value), /target candidate pool/i);
+  for (const value of [0, '0', 45, '1000']) assert.equal(maxTagsLimit(value), Number(value));
+  for (const value of ['', ' ', -1, 1001, 45.5, 'no', Infinity, null, true, []]) assert.throws(() => maxTagsLimit(value), /max tags limit/i);
+  const previous = { liked_tags_only: false, prompt_mode: 'random', backend_id: 'a', preset_id: 'one', use_canvas_pool: true, relax_enabled: true, relax_min_anchors: 4, relax_pool_target: 60, max_tags_limit: 45 };
+  for (const patch of [{ relax_enabled: false }, { relax_min_anchors: 6 }, { relax_pool_target: 100 }, { max_tags_limit: 30 }]) {
+    assert.equal(roamGenerationChanged(previous, { ...previous, ...patch }), true);
+  }
+  assert.equal(roamGenerationChanged(previous, { ...previous, relax_enabled: true, relax_min_anchors: 4, relax_pool_target: 60, max_tags_limit: 45 }), false);
 });

@@ -85,7 +85,7 @@ class RoamModesStoreTests(unittest.TestCase):
     def test_reference_uses_latest_valid_selected_task_then_cursor_actual_text(self):
         _, current = self.job(self.original["epoch"], completed=True)
         self.repo.roam_view({"artifact_id": current["id"], "viewed_at": 1})
-        scoped = self.settings.save_options(prompt_mode="stay")
+        scoped = self.settings.save_options(prompt_mode="along")
         reference = self.repo.roam_prompt_reference(scoped["epoch"], None)
         self.assertEqual(reference["positive"], current["positive"])
         self.assertEqual(reference["negative"], "blurry")
@@ -110,24 +110,37 @@ class RoamModesStoreTests(unittest.TestCase):
         self.assertNotEqual(saved["epoch"], preserved["epoch"])
         self.assertEqual(saved["playback_interval_seconds"], 12)
         self.assertEqual(len(self.repo.artifacts(source="roam")), 1)
-        for mode in ("sequence", "", 1, [], {}):
+        for mode in ("sequence", "stay", "", 1, [], {}):
             with self.subTest(mode=mode), self.assertRaises(ValidationError):
                 self.settings.save_options(prompt_mode=mode)
         with self.repo.connection() as db:
             db.execute("CREATE TRIGGER reject_settings BEFORE UPDATE ON roam_settings BEGIN SELECT RAISE(ABORT,'reject'); END")
         with self.assertRaises(sqlite3.IntegrityError):
-            self.settings.save_options(liked_tags_only=True, prompt_mode="stay")
+            self.settings.save_options(liked_tags_only=True, prompt_mode="along")
         self.assertEqual(self.settings.get(), saved)
         self.assertIsNone(self.repo.artifact(image["id"])["roam_hidden_at"])
         with self.repo.connection() as db:
             db.execute("DROP TRIGGER reject_settings")
-        changed = self.settings.save_options(liked_tags_only=True, prompt_mode="stay")
+        changed = self.settings.save_options(liked_tags_only=True, prompt_mode="along")
         self.assertEqual(len(self.repo.artifacts(source="roam")), 0)  # No cursor: all prefetch invalidated.
         self.assertEqual(changed["prefetch_count"], 7)
         self.assertEqual(changed["playback_interval_seconds"], 12)
         self.assertEqual(RoamSettings(self.paths).get(), changed)
-        unchanged = self.settings.save_options(liked_tags_only=True, prompt_mode="stay")
+        unchanged = self.settings.save_options(liked_tags_only=True, prompt_mode="along")
         self.assertEqual(unchanged["epoch"], changed["epoch"])
+
+    def test_legacy_stay_prompt_mode_migrates_to_random(self):
+        with self.repo.connection() as db:
+            db.execute("DROP TABLE roam_settings")
+            db.execute(
+                "CREATE TABLE roam_settings (id INTEGER PRIMARY KEY CHECK(id=1), "
+                "prefetch_count INTEGER NOT NULL, max_history_images INTEGER NOT NULL, "
+                "backend_id TEXT NOT NULL, preset_id TEXT NOT NULL, epoch TEXT NOT NULL, "
+                "liked_tags_only INTEGER NOT NULL DEFAULT 0, prompt_mode TEXT NOT NULL DEFAULT 'random')"
+            )
+            db.execute("INSERT INTO roam_settings VALUES(1, 2, 20, 'local', 'preset', 'legacy', 0, 'stay')")
+        migrated = RoamSettings(self.paths).get()
+        self.assertEqual(migrated["prompt_mode"], "random")
 
 
 if __name__ == "__main__":

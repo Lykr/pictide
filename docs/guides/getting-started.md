@@ -66,7 +66,7 @@ For ChatGPT, sign in from the computer running Pictide using its localhost addre
 
 Continue choosing tags, presets, and anchors as usual. Pictide turns the chosen combination into a description before generating an image. Under **Prompts → Preview**, select that image API to see both tags and the final text. The text is read-only and can be copied.
 
-This sends the selected concepts to the text service and may incur additional charges. Drift composes fresh text, Flow asks for minimal wording changes, and Anchor reuses prepared text. If preparation fails, no image is submitted; check the service and retry. Model quality determines how faithfully the text and image follow your tags.
+This sends the selected concepts to the text service and may incur additional charges. Drift composes fresh text and Flow asks for minimal wording changes; **Regenerate with current prompt** (`R`) reuses the current image's already-prepared prompt without calling the text service again. If preparation fails, no image is submitted; check the service and retry. Model quality determines how faithfully the text and image follow your tags.
 
 Keep **Danbooru** to use tags directly without an LLM.
 

@@ -87,10 +87,11 @@ Preference scores in image information reuse a deterministic raw-score cache; an
 
 Recommendation depends on [MiniLM](https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx) for text embeddings, using offline FastEmbed-format ONNX files. `backend/recommendation/model.json` is the single catalog for the fixed source revision, five required files, byte sizes, and SHA-256 values. `backend/recommendation/resources.py` prepares and verifies these files in the selected data directory's `models/minilm/`. It resumes partial downloads and preserves existing invalid files in a backup before replacing them successfully.
 
-Source and portable startup share `PictideApplication.prepare_startup()` in `backend/application.py`: initialize any bundled library, then prepare the model. Host creates the HTTP service and opens the page only after preparation succeeds. A model download or verification failure stops startup; restarting retries with retained `.part` files. Valid local files allow offline startup. See [startup and offline model preparation](../../guides/getting-started.md#recommendation-dependency-preparation) for user instructions.
+Source and portable startup share `PictideApplication.prepare_startup()` in `backend/application.py`: prepare the vocabulary (reuse a valid local library or download a pinned edition from `backend/setup/vocabularies.json`), then prepare the model. Host creates the HTTP service and opens the page only after preparation succeeds. A model download or verification failure stops startup; restarting retries with retained `.part` files. Valid local files allow offline startup. See [startup and offline model preparation](../../guides/getting-started.md#recommendation-dependency-preparation) for user instructions.
 
 Portable builds carry the catalog and CPU inference dependencies (FastEmbed, ONNX Runtime, and tokenizers), without model weights or build-time model downloads. The encoder remains an offline reader; runtime encoder availability is reported through bootstrap's `recommendation` and roam responses. Python 3.12 has been validated; installers select compatible dependencies for older Python versions.
 
 ## Further Reading
 
-- [User Preference Inspection, Export, and Reset API](../reference/api/preferences.md)
+- [User Preference Inspection and Reset API](../reference/api/preferences.md)
+- [User Data Export and Import API](../reference/api/user-data.md)

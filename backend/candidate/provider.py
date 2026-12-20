@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 from .contracts import Candidate, TagSnapshot
+from .expansion import RELAX_MIN_ANCHORS, RELAX_POOL_TARGET
 from .rounds import integer, MAX_SEED, MAX_SEQUENCE_STEP
 from .service import clean_tag_text, keyword_text
 
@@ -24,23 +25,29 @@ class CooccurrenceCandidateProvider:
         context = dict(context)
         prompt_mode = constraints.get("prompt_mode", "random")
         previous = constraints.get("previous_candidate")
-        if prompt_mode == "stay" and previous is not None:
-            return (Candidate(previous["candidate_id"], previous["positive"], previous["negative"],
-                              terms=self._terms(previous["terms"])),)
         if "document" not in context:
             context["document"] = self.service.load_preset(context["preset_id"])["document"]
         pinned = constraints.get("pinned_positive", [])
         excluded = constraints.get("excluded_positive", ())
         pinned_types = tuple(constraints.get("pinned_types", ()))
-        if pinned or pinned_types:
+        max_tags_limit = constraints.get("max_tags_limit")
+        if pinned or pinned_types or max_tags_limit:
             document = dict(context["document"])
             excluded_keys = {keyword_text(text) for text in excluded if keyword_text(text)}
+            base_clean = list(dict.fromkeys(
+                clean_tag_text(text) for text in document["base_positive"] if clean_tag_text(text)))
             combined = list(dict.fromkeys(
-                clean_tag_text(text) for text in [*document["base_positive"], *pinned] if clean_tag_text(text)))
-            effective_count = sum(1 for text in combined if keyword_text(text) not in excluded_keys) + len(pinned_types)
+                [*base_clean, *(clean_tag_text(text) for text in pinned if clean_tag_text(text))]))
+            active_base = sum(1 for text in base_clean if keyword_text(text) not in excluded_keys)
+            active_combined = sum(1 for text in combined if keyword_text(text) not in excluded_keys)
+            added_pins = max(0, active_combined - active_base)
+            effective_count = active_combined + len(pinned_types)
+            cap = 1000 if not max_tags_limit else min(1000, max(int(max_tags_limit), effective_count))
+            min_tags = min(cap, max(document["min_tags"] + added_pins, effective_count))
+            max_tags = min(cap, max(document["max_tags"] + added_pins, min_tags))
             document["base_positive"] = combined
-            document["max_tags"] = max(document["max_tags"], effective_count)
-            document["min_tags"] = max(document["min_tags"], effective_count)
+            document["min_tags"] = min_tags
+            document["max_tags"] = max_tags
             context["document"] = document
         allowed = constraints.get("allowed_positive_tags")
         allowed_ids = None if allowed is None else frozenset(
@@ -48,7 +55,7 @@ class CooccurrenceCandidateProvider:
         frames = []
         for index in range(count):
             frame = dict(context)
-            if prompt_mode in ("along", "stay"):
+            if prompt_mode == "along":
                 # Each option advances from the selected combination, never another pool member.
                 frame["mode"] = "fixed_seed" if frame.get("mode") == "fixed_seed" else "random_each_run"
             if frame.get("mode") == "sequence":
@@ -64,7 +71,10 @@ class CooccurrenceCandidateProvider:
 
         prepared = self.service._prepare_generation(
             frames[0], allowed_ids, previous if prompt_mode == "along" else None,
-            excluded_positive=excluded, pinned_types=pinned_types)
+            excluded_positive=excluded, pinned_types=pinned_types,
+            relax_enabled=constraints.get("relax_enabled", True),
+            relax_min_anchors=constraints.get("relax_min_anchors", RELAX_MIN_ANCHORS),
+            relax_pool_target=constraints.get("relax_pool_target", RELAX_POOL_TARGET))
 
         def generate_one(frame):
             result = self.service._generate_prepared(prepared, frame)

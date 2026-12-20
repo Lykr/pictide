@@ -20,7 +20,7 @@ from .events import EventHub
 from .generation import backend_capabilities, available_canvas_sizes
 from .store.contracts import Storage
 from .store.thumbnails import ThumbnailCache
-from .store.roam_settings import max_history_images, prefetch_count, selection, recommendation_options, pinned_canvas_value
+from .store.roam_settings import max_history_images, prefetch_count, selection, recommendation_options, relaxation_options, pinned_canvas_value
 
 
 def _same_origin(first, second):
@@ -854,8 +854,6 @@ class PictideApplication:
             changes.get("pinned_types", document.get("pinned_types", [])),
             strict_types="pinned_types" in changes,
         )
-        if document["prompt_mode"] == "stay" and any(key in changes and anchors[key] != document[key] for key in fields):
-            raise ValidationError("停泊时暂不可编辑画面锚点。")
         return anchors | {'pinned_canvas': changes.get('pinned_canvas', document.get('pinned_canvas'))}
 
     async def _refresh_roam_anchors(self):
@@ -868,6 +866,7 @@ class PictideApplication:
 
     async def roam_settings(self, payload=None):
         recommendation = recommendation_options(payload or {})
+        relaxation = relaxation_options(payload or {})
         if payload is not None:
             from .store.roam_settings import display_options
             for key in ("playback_style", "scroll_speed"):
@@ -903,11 +902,11 @@ class PictideApplication:
                     validate_generation_options(backend, canvas)
             if payload is None:
                 document = await self._refresh_roam_anchors()
-            elif payload and set(payload) <= {"playback_interval_seconds", "playback_style", "scroll_speed", "liked_tags_only", "prompt_mode", "candidate_count", "recommendation_strength", "strong_candidate_multiplier", "pinned_positive", "excluded_positive", "pinned_types", "use_canvas_pool", "pinned_canvas"}:
+            elif payload and set(payload) <= {"playback_interval_seconds", "playback_style", "scroll_speed", "liked_tags_only", "prompt_mode", "candidate_count", "recommendation_strength", "strong_candidate_multiplier", "relax_enabled", "relax_min_anchors", "relax_pool_target", "max_tags_limit", "pinned_positive", "excluded_positive", "pinned_types", "use_canvas_pool", "pinned_canvas"}:
                 previous = await asyncio.to_thread(self.roam.get)
                 anchors = await self._normalized_roam_anchors(previous, payload)
                 document = await asyncio.to_thread(self.roam.save_options, payload.get("liked_tags_only"),
-                                                   payload.get("playback_interval_seconds"), payload.get("prompt_mode"), payload.get("candidate_count"), recommendation, anchors, payload.get("use_canvas_pool"), payload.get("playback_style"), payload.get("scroll_speed"))
+                                                   payload.get("playback_interval_seconds"), payload.get("prompt_mode"), payload.get("candidate_count"), recommendation, anchors, payload.get("use_canvas_pool"), payload.get("playback_style"), payload.get("scroll_speed"), relaxation=relaxation)
                 self.events.publish("roam_settings")
             else:
                 if "prefetch_count" not in payload:
@@ -934,7 +933,7 @@ class PictideApplication:
                         raise ValidationError("漫游候选预设不存在，请重新选择。")
                 anchors = await self._normalized_roam_anchors(previous | {"preset_id": preset_id}, payload)
                 document = await asyncio.to_thread(self.roam.save, count, backend_id, preset_id, max_history,
-                                                   payload.get("playback_interval_seconds"), payload.get("liked_tags_only"), payload.get("prompt_mode"), payload.get("candidate_count"), recommendation, anchors, payload.get("use_canvas_pool"), payload.get("playback_style"), payload.get("scroll_speed"))
+                                                   payload.get("playback_interval_seconds"), payload.get("liked_tags_only"), payload.get("prompt_mode"), payload.get("candidate_count"), recommendation, anchors, payload.get("use_canvas_pool"), payload.get("playback_style"), payload.get("scroll_speed"), relaxation=relaxation)
                 saved_state = await asyncio.to_thread(self.storage.ensure_roam, document["epoch"], None, 0)
                 if saved_state["paused"]:
                     # A full save is an explicit retry even when unchanged options retain the epoch.
@@ -944,7 +943,7 @@ class PictideApplication:
                     await self.clean_history(force=True, roam_only=True)
                 self.events.publish("roam_settings")
             state = await asyncio.to_thread(self.storage.ensure_roam, document["epoch"], None, 0)
-            return {key: document[key] for key in ("prefetch_count", "max_history_images", "backend_id", "preset_id", "playback_interval_seconds", "playback_style", "scroll_speed", "liked_tags_only", "prompt_mode", "candidate_count", "recommendation_strength", "strong_candidate_multiplier", "pinned_positive", "excluded_positive", "pinned_types", "preset_base_positive", "use_canvas_pool", "pinned_canvas")} | {
+            return {key: document[key] for key in ("prefetch_count", "max_history_images", "backend_id", "preset_id", "playback_interval_seconds", "playback_style", "scroll_speed", "liked_tags_only", "prompt_mode", "candidate_count", "recommendation_strength", "strong_candidate_multiplier", "relax_enabled", "relax_min_anchors", "relax_pool_target", "max_tags_limit", "pinned_positive", "excluded_positive", "pinned_types", "preset_base_positive", "use_canvas_pool", "pinned_canvas")} | {
                 "artifact_revision": await asyncio.to_thread(self.storage.artifact_revision),
                 "paused": state["paused"], "preference_learning": await self._learning_available(),
                 **({"error": state["error"]} if state.get("error") else {})}
@@ -971,8 +970,12 @@ class PictideApplication:
         constraints = {"count": count, "prompt_mode": mode, "previous_candidate": previous,
                        "pinned_positive": context.get("pinned_positive", []),
                        "excluded_positive": context.get("excluded_positive", []),
-                       "pinned_types": context.get("pinned_types", [])}
-        if context.get("liked_tags_only") and not (mode == "stay" and previous):
+                       "pinned_types": context.get("pinned_types", []),
+                       "relax_enabled": context.get("relax_enabled", True),
+                       "relax_min_anchors": context.get("relax_min_anchors", 4),
+                       "relax_pool_target": context.get("relax_pool_target", 60),
+                       "max_tags_limit": context.get("max_tags_limit", 45)}
+        if context.get("liked_tags_only"):
             prompts = self.storage.liked_positive_prompts()
             allowed = self.candidates.resolve_tag_pool(prompts)
             if not allowed:
@@ -985,7 +988,7 @@ class PictideApplication:
         status = self.recommendation.status()
         chosen, scored = pool[0], None
         score_reset_revision = self.recommendation_store.get_reset_state("local").revision if self.recommendation_store else 0
-        if status.available and not self._recommendation_error and not (mode == "stay" and previous):
+        if status.available and not self._recommendation_error:
             request_id = uuid.uuid4().hex
             request = ScoreRequest(request_id, "local", int(request_id[:16], 16), tuple(
                 ScoreCandidate(item.id, item.positive, item.negative,
@@ -1048,7 +1051,11 @@ class PictideApplication:
                            "pinned_positive": document["pinned_positive"], "excluded_positive": document["excluded_positive"],
                            "pinned_types": document.get("pinned_types", []),
                            "recommendation_strength": document["recommendation_strength"],
-                           "strong_candidate_multiplier": document["strong_candidate_multiplier"]}
+                           "strong_candidate_multiplier": document["strong_candidate_multiplier"],
+                           "relax_enabled": document["relax_enabled"],
+                           "relax_min_anchors": document["relax_min_anchors"],
+                           "relax_pool_target": document["relax_pool_target"],
+                           "max_tags_limit": document["max_tags_limit"]}
                 chosen, snapshot = await asyncio.to_thread(self._roam_candidate, context)
                 if chosen is None:
                     return base | state | {"waiting_for_liked_tags": True}
@@ -1078,6 +1085,48 @@ class PictideApplication:
                 self.tasks.wake.set()
                 self.events.publish("jobs")
             return base | state
+
+    async def regenerate_roam(self, payload):
+        if self.update_installing:
+            raise ConflictError('Pictide is updating; generation is temporarily paused.')
+        artifact_id = payload.get("artifact_id")
+        if not isinstance(artifact_id, str) or not artifact_id.strip() or len(artifact_id) > 100:
+            raise ValidationError("漫游 artifact_id 须为有效的图片 ID。")
+        async with self._roam_lock:
+            document = await asyncio.to_thread(self.roam.get)
+            backends = await asyncio.to_thread(self.storage.backends)
+            backend_id = document["backend_id"] or (backends[0]["id"] if backends else "")
+            backend = await asyncio.to_thread(self.storage.backend, backend_id) if backend_id else None
+            if backend is None:
+                raise ValidationError("请在漫游设置中选择可用的生图后端。")
+            source = await asyncio.to_thread(self.storage.roam_regenerate_source, artifact_id)
+            if document.get("pinned_canvas"):
+                validate_generation_options(backend, document["pinned_canvas"])
+                dimensions = dict(document["pinned_canvas"])
+            elif source["width"] is not None and source["height"] is not None:
+                candidate_dims = {"width": source["width"], "height": source["height"]}
+                try:
+                    validate_generation_options(backend, candidate_dims)
+                    dimensions = candidate_dims
+                except ValidationError:
+                    dimensions = await self._roam_dimensions(backend, document)
+            else:
+                dimensions = await self._roam_dimensions(backend, document)
+            fields = generation_fields({
+                "backend_id": backend_id,
+                "request_id": "roam-regen-" + uuid.uuid4().hex,
+                "positive": source["positive"],
+                "negative": source["negative"],
+                "seed": -1,
+            })
+            if source["prompt_snapshot"] is not None:
+                fields["prompt_snapshot"] = source["prompt_snapshot"]
+            fields.update(dimensions)
+            validate_generation_options(backend, fields)
+            job = await asyncio.to_thread(self.storage.enqueue_roam_job, document["epoch"], fields, source["candidate"], position=source["roam_position"])
+        self.tasks.wake.set()
+        self.events.publish("jobs")
+        return {"job": job}
 
     async def _prepare_roam_prompt(self, context, backend, snapshot, previous, target):
         """Do network preparation outside the settings lock; check freshness before enqueueing."""

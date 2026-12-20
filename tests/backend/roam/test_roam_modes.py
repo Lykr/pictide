@@ -47,8 +47,8 @@ class RoamModesSmoke(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200, data)
         return data
 
-    async def ensure(self):
-        response = await self.client.post("/api/roam/ensure", json={"anchor_id":None})
+    async def ensure(self, anchor_id=None):
+        response = await self.client.post("/api/roam/ensure", json={"anchor_id":anchor_id})
         data = await response.json()
         self.assertEqual(response.status, 200, data)
         return data
@@ -75,23 +75,30 @@ class RoamModesSmoke(unittest.IsolatedAsyncioTestCase):
         self.app.storage.update_job(running["id"], "running")
         events = self.app.events.stream()
         await anext(events)
-        saved = await self.put({"prompt_mode":"stay"})
+        saved = await self.put({"prompt_mode":"along"})
         self.assertEqual((await anext(events))["topic"],"roam_settings")
         await events.aclose()
-        self.assertEqual(saved["prompt_mode"], "stay")
+        self.assertEqual(saved["prompt_mode"], "along")
         self.assertEqual([a["id"] for a in self.app.storage.artifacts(source="roam")], [current["id"]])
         self.assertEqual(self.app.storage.job(queued["id"])["status"], "cancelled")
         self.app.storage.complete(running["id"], [{"node_id":"9","index":0,"filename":"late.png"}])
         self.assertEqual([a["id"] for a in self.app.storage.artifacts(source="roam")], [current["id"]])
         self.assertIn(cached["id"], [a["id"] for a in self.app.storage.artifacts(liked=True)])
-        stay1 = (await self.ensure())["job"]
-        stay2 = (await self.ensure())["job"]
-        self.assertEqual((stay1["positive"],stay1["negative"]),(first["positive"],first["negative"]))
-        self.assertEqual((stay2["positive"],stay2["negative"]),(first["positive"],first["negative"]))
-        self.assertNotEqual(stay1["seed"], stay2["seed"])
-        response = await self.client.put("/api/settings/roam", json={"prompt_mode":None})
-        self.assertEqual(response.status,400)
-        self.assertEqual((await (await self.client.get("/api/settings/roam")).json())["prompt_mode"],"stay")
+        regen_resp = await self.client.post("/api/roam/regenerate", json={"artifact_id": current["id"]})
+        self.assertEqual(regen_resp.status, 200, await regen_resp.text())
+        regen1 = (await regen_resp.json())["job"]
+        regen2_resp = await self.client.post("/api/roam/regenerate", json={"artifact_id": current["id"]})
+        regen2 = (await regen2_resp.json())["job"]
+        self.assertEqual((regen1["positive"],regen1["negative"]),(first["positive"],first["negative"]))
+        self.assertEqual((regen2["positive"],regen2["negative"]),(first["positive"],first["negative"]))
+        self.assertNotEqual(regen1["seed"], regen2["seed"])
+        # Regenerate does not clear prefetch or rotate epoch; missing artifact returns 404.
+        missing = await self.client.post("/api/roam/regenerate", json={"artifact_id": "missing-id"})
+        self.assertEqual(missing.status, 404)
+        for bad_mode in (None, "stay"):
+            response = await self.client.put("/api/settings/roam", json={"prompt_mode": bad_mode})
+            self.assertEqual(response.status, 400)
+        self.assertEqual((await (await self.client.get("/api/settings/roam")).json())["prompt_mode"],"along")
 
     async def test_manual_liked_origin_supplies_flow_tags_and_anchor_reuses_source_prompts(self):
         await self.app.tasks.stop()
@@ -104,22 +111,22 @@ class RoamModesSmoke(unittest.IsolatedAsyncioTestCase):
             'local_path': image_path.relative_to(self.app.paths.root).as_posix()}])
         image = self.app.storage.artifacts()[0]
         self.app.storage.rate(image['id'], 1)
-        for mode in ('along', 'stay'):
-            await self.put({'prefetch_count': 0, 'backend_id': 'local', 'preset_id': 'neutral', 'prompt_mode': mode})
-            response = await self.client.post('/api/roam/start', json={'artifact_id': image['id']})
-            self.assertEqual(response.status, 200, await response.text())
-            reference = self.app.storage.roam_prompt_reference(self.app.roam.get()['epoch'], image['id'])
-            self.assertEqual(reference['positive'], 'illustration, garden, sunlight')
-            prepared = self.app.candidates._prepare_generation({'preset_id': 'neutral'}, previous_candidate=reference)
-            self.assertEqual({tag['name'] for tag in prepared.previous}, {'garden', 'sunlight'})
-            response = await self.client.post('/api/roam/ensure', json={'anchor_id': image['id'], 'demand': True})
-            result = await response.json()
-            self.assertEqual(response.status, 200, result)
-            current = result['job']
-            if mode == 'stay':
-                self.assertEqual((current['positive'], current['negative']), ('illustration, garden, sunlight', 'blurry'))
-            else:
-                self.assertLessEqual(len(set(reference['positive'].split(', ')) ^ set(current['positive'].split(', '))), 2)
+        await self.put({'prefetch_count': 0, 'backend_id': 'local', 'preset_id': 'neutral', 'prompt_mode': 'along'})
+        response = await self.client.post('/api/roam/start', json={'artifact_id': image['id']})
+        self.assertEqual(response.status, 200, await response.text())
+        reference = self.app.storage.roam_prompt_reference(self.app.roam.get()['epoch'], image['id'])
+        self.assertEqual(reference['positive'], 'illustration, garden, sunlight')
+        prepared = self.app.candidates._prepare_generation({'preset_id': 'neutral'}, previous_candidate=reference)
+        self.assertEqual({tag['name'] for tag in prepared.previous}, {'garden', 'sunlight'})
+        response = await self.client.post('/api/roam/ensure', json={'anchor_id': image['id'], 'demand': True})
+        result = await response.json()
+        self.assertEqual(response.status, 200, result)
+        current = result['job']
+        self.assertLessEqual(len(set(reference['positive'].split(', ')) ^ set(current['positive'].split(', '))), 2)
+        regen = await self.client.post('/api/roam/regenerate', json={'artifact_id': image['id']})
+        self.assertEqual(regen.status, 200, await regen.text())
+        regen_job = (await regen.json())['job']
+        self.assertEqual((regen_job['positive'], regen_job['negative']), ('A garden under sunlight.', ''))
 
     async def test_along_follows_selected_parent_instead_of_other_pool_candidates(self):
         from backend.recommendation.contracts import CandidateScore, RecommendationStatus, ScoreResult
@@ -152,3 +159,63 @@ class RoamModesSmoke(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(len(set(previous["positive"].split(", ")) ^ set(current["positive"].split(", "))),2)
         reference = self.app.storage.roam_prompt_reference(self.app.roam.get()["epoch"],image["id"])
         self.assertEqual(reference["candidate_id"],self.app.storage.roam_snapshot(second["id"])["candidate_id"])
+
+    async def test_regenerate_inserts_in_place_and_reuses_prefetched_images(self):
+        await self.put(dict(prefetch_count=2, backend_id="local", preset_id="neutral", max_history_images=1))
+        job_older = (await self.ensure())["job"]
+        older = self.finish(job_older)
+        job_a = (await self.ensure())["job"]
+        image_a = self.finish(job_a)
+        self.app.storage.roam_view(dict(artifact_id=image_a["id"], viewed_at=1))
+        job_b = (await self.ensure(image_a["id"]))["job"]
+        image_b = self.finish(job_b)
+        job_c = (await self.ensure(image_a["id"]))["job"]
+        image_c = self.finish(job_c)
+        self.assertEqual(
+            [a["id"] for a in self.app.storage.artifacts(source="roam")],
+            [image_c["id"], image_b["id"], image_a["id"], older["id"]],
+        )
+        # Regenerate A once -> D sits right after A, ahead of older, behind B and C.
+        regen1_resp = await self.client.post("/api/roam/regenerate", json={"artifact_id": image_a["id"]})
+        self.assertEqual(regen1_resp.status, 200, await regen1_resp.text())
+        job_d = (await regen1_resp.json())["job"]
+        image_d = self.finish(job_d)
+        self.assertEqual(
+            [a["id"] for a in self.app.storage.artifacts(source="roam")],
+            [image_c["id"], image_b["id"], image_d["id"], image_a["id"], older["id"]],
+        )
+        # True creation timestamp stays newer than C; liking D puts it first in Liked.
+        self.assertGreater(image_d["created_at"], image_c["created_at"])
+        await self.rate(image_d, 1)
+        self.assertEqual(self.app.storage.artifacts(liked=True)[0]["id"], image_d["id"])
+        # Ensure at D sees B and C as ready (2 == prefetch_count) and enqueues nothing.
+        ensure_d = await self.client.post("/api/roam/ensure", json={"anchor_id": image_d["id"]})
+        ensure_d_data = await ensure_d.json()
+        self.assertEqual(ensure_d.status, 200, ensure_d_data)
+        self.assertEqual(ensure_d_data["ready"], 2)
+        self.assertNotIn("job", ensure_d_data)
+        # Flow prompt reference stays at the epoch frontier (C), not regenerated D.
+        ref = self.app.storage.roam_prompt_reference(self.app.roam.get()["epoch"], image_d["id"])
+        self.assertEqual(ref["job_id"], job_c["id"])
+        # Regenerating D again places D2 between D and B.
+        regen2_resp = await self.client.post("/api/roam/regenerate", json={"artifact_id": image_d["id"]})
+        self.assertEqual(regen2_resp.status, 200, await regen2_resp.text())
+        job_d2 = (await regen2_resp.json())["job"]
+        image_d2 = self.finish(job_d2)
+        self.assertEqual(
+            [a["id"] for a in self.app.storage.artifacts(source="roam")],
+            [image_c["id"], image_b["id"], image_d2["id"], image_d["id"], image_a["id"], older["id"]],
+        )
+        # History trim with roam_view at D keeps D, A (1 older), D2, B, C and trims only `older`.
+        self.app.storage.roam_view(dict(artifact_id=image_d["id"], viewed_at=2))
+        self.assertEqual(self.app.storage.trim_roam_artifacts(1), 1)
+        self.assertEqual(
+            [a["id"] for a in self.app.storage.artifacts(source="roam")],
+            [image_c["id"], image_b["id"], image_d2["id"], image_d["id"], image_a["id"]],
+        )
+        # Changing prompt mode discards future images (D2, B, C) while keeping D and A.
+        await self.put({"prompt_mode": "along"})
+        self.assertEqual(
+            [a["id"] for a in self.app.storage.artifacts(source="roam")],
+            [image_d["id"], image_a["id"]],
+        )

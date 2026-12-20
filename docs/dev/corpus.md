@@ -12,7 +12,8 @@ Produce a ready-to-use Pictide statistical library from raw Parquet metadata wit
 | --- | --- |
 | `corpus/download.py` | Optional metadata downloader with a pinned revision and SHA-256 verification |
 | `corpus/importer.py` | Deduplication, tag counts, pair counts, PMI, and finished SQLite export |
-| `corpus/portable.py`, `corpus/resources.json` | Portable vocabulary preparation and pinned source file checksums |
+| `corpus/portable.py`, `corpus/resources.json` | Portable vocabulary preparation and pinned source file checksums (Danbooru Parquet and `taxonomy` snapshot) |
+| `corpus/taxonomy.py` | Attach pinned `Mexes/danbooru-tag-taxonomy` (`tags.csv`) semantic slots as `tag_types` / `tag_type_members` tables |
 | `scripts/prepare_vocabulary.py`, `corpus/prebuilt.json` | Export a release vocabulary and lock its downloadable files |
 | `scripts/export_vocabularies.py` | Export both downloadable vocabulary editions without changing the portable resource lock |
 | `corpus/profiles/compact.json` | `filtered` edition and default portable-build profile |
@@ -39,7 +40,7 @@ Offline tools below produce and validate reusable libraries independently of app
 
 ### Cache verification
 
-`corpus/portable.py` hashes a canonical JSON identity containing the pinned dataset revision and file metadata, normalized processing options, importer SHA-256, and producer NumPy/SciPy/PyArrow versions. That fingerprint selects `dev/cache/portable/libraries/<fingerprint>/`; changing an input selects a different cache entry.
+`corpus/portable.py` hashes a canonical JSON identity containing the pinned dataset revision and file metadata, normalized processing options, importer SHA-256, `taxonomy` lock metadata, `taxonomy_processor_sha256`, and producer NumPy/SciPy/PyArrow versions. That fingerprint selects `dev/cache/portable/libraries/<fingerprint>/`; changing an input selects a different cache entry. `report.json` also records `taxonomy: {type_count, member_count}`.
 
 Reuse requires a matching report identity, the expected library size and SHA-256, a successful SQLite `quick_check`, and a `ready` dataset row. Missing or invalid cached output is rebuilt using the retained raw shards and resumable statistics. Raw datasets and build caches must occupy separate directory trees.
 
@@ -77,7 +78,9 @@ The default export directory is `releases/vocabularies-<contentfingerprint12>/`,
 - `pictide-vocabulary-all-ratings.sqlite3` and `pictide-vocabulary-all-ratings.report.json`;
 - `manifest.json` and `SHA256SUMS`.
 
-Use `--dataset-dir`, `--cache-dir`, or `--output-dir` to select other locations. The command exports locally and leaves `corpus/prebuilt.json` and the runtime download catalog unchanged. Each report records that edition's processing options and provenance; the manifest identifies the edition assets and their content.
+Use `--dataset-dir`, `--cache-dir`, or `--output-dir` to select other locations. To attach taxonomy to existing exported editions without reprocessing Parquet, pass `--enrich-from DIR` and optional `--taxonomy PATH`; pass `--write-catalog PATH` (such as `backend/setup/vocabularies.json`) to update a runtime download catalog directly. Otherwise, the command exports locally and leaves `corpus/prebuilt.json` and the runtime download catalog unchanged. Each report records that edition's processing options and provenance; the manifest identifies the edition assets and their content.
+
+To enrich a single existing library database with built-in Danbooru tag types, run `python -m corpus.taxonomy --vocabulary LIBRARY.sqlite3` (optional flags: `--taxonomy PATH`, `--cache-dir DIR`, `--min-confidence FLOAT`, `--include-unapproved`).
 
 After checking the output, run the printed `gh release create` command to publish a fixed resource release with `--prerelease --latest=false`. Authenticate GitHub CLI first. Keep published assets unchanged and use a new content-based resource tag for changed exports. After publication, copy the immutable manifest into `backend/setup/vocabularies.json` to select the editions offered by subsequent application builds. Application releases continue to use the existing `v*` tag workflow. Link users to the two SQLite assets and the [download and switching guide](../guides/vocabularies.md#download-and-switch).
 
@@ -188,7 +191,7 @@ PMI(a, b) = log2(pair_count(a, b) × N / (post_count(a) × post_count(b)))
 
 `N` is the number of unique posts remaining after whole-post filtering. Excluded posts contribute neither tag counts nor pair counts. Raising the pair threshold only drops relationships: retained tags, their frequencies, and surviving PMI values keep the same meaning. A missing relationship means its statistic was not retained; its exact count is unknown to the application.
 
-The finished database contains three application tables, plus SQLite-generated index statistics:
+The finished database contains three core statistical tables, two optional built-in taxonomy tables populated by `corpus/taxonomy.py` / release exports, plus SQLite-generated index statistics:
 
 | Table | Field | Meaning |
 | --- | --- | --- |
@@ -203,6 +206,8 @@ The finished database contains three application tables, plus SQLite-generated i
 | | `post_count` | Population size `N` |
 | | `status` | `ready` after successful export |
 | | `min_cooccurrence` | Export pair-count floor; the application uses it as its minimum selectable floor |
+| `tag_types` *(optional)* | `id`, `name` | Built-in taxonomy slot ID (`category:subcategory`) and display name |
+| `tag_type_members` *(optional)* | `type_id`, `tag_id` | Composite mapping linking tags to taxonomy slots (with `tag_type_members_tag` index) |
 
 Personal presets and library selection stay in the application's separate personal database. Raw records, temporary counts, and progress stay outside the finished library.
 
@@ -235,10 +240,10 @@ This reuses state from the explicit `compact.sqlite3` example above. Changing ta
 
 ## Verification and historical records
 
-Importer smoke tests use temporary Parquet and SQLite files for deduplication, whole-post filtering, ratings, thresholds, PMI, configuration, and resumption:
+Importer and portable-export smoke tests (`test_importer.py`, `test_portable.py`, `test_editions.py`) use temporary Parquet and SQLite files:
 
 ```shell
-python -m unittest discover -s tests/corpus -p test_importer.py -v
+python -m unittest discover -s tests/corpus -v
 ```
 
 See [candidate smoke tests](../../tests/backend/candidate/README.md) for application-side checks.

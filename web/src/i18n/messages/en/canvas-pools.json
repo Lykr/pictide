@@ -28,7 +28,7 @@
   "此接口使用比例和分辨率档位，暂不支持像素画幅池。": "This API uses ratio and resolution options and does not support pixel-size pools yet.",
   "请求尺寸": "Requested size",
   "（不可用）": " (unavailable)",
-  "默认工作流可直接使用；自定义工作流需绑定宽高输入。宽高须为 8 的倍数。": "Default workflows are ready to use. Custom workflows need width and height bindings. Both dimensions must be divisible by 8.",
+  "默认工作流可直接使用；自定义工作流需绑定宽高输入。宽高须为 8 的倍数。": "Default workflows work directly; custom workflows need width and height bindings. Both dimensions must be multiples of 8.",
   "漫游可随机抽取池内尺寸，尺寸需符合当前模型要求。": "Roam can pick a size from this pool. Sizes must meet the selected model’s requirements.",
   "画幅池 ID 无效。": "Invalid canvas pool identifier.",
   "请输入画幅池名称，最多 100 个字符。": "Enter a canvas pool name (up to 100 characters).",
@@ -61,5 +61,5 @@
   "固定当前": "Pin current",
   "固定当前图片的画幅：{0}": "Pin current image size: {0}",
   "图片载入后可固定当前画幅": "Load an image to pin its size",
-  "当前生图 API 不支持像素画幅。": "This image API does not support pixel canvas sizes."
+  "当前生图 API 不支持自定义像素尺寸。": "This image API does not support custom pixel sizes."
 }

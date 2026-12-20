@@ -38,7 +38,7 @@ export function LocalGenerationSettings() {
   const save = async () => {
     if (await controller.save()) notifySuccess(() => t('已保存，下次启动 Pictide 时生效。'), { id: 'local-generation-saved' });
   };
-  return <SettingsRow separated stackOnMobile align="start" className="local-generation-settings" label={<span className="flex items-center gap-1">{t('ComfyUI 随应用启停')}<HelpTip text={t('已运行的 ComfyUI 会直接复用；退出时只关闭本次由 Pictide 启动的进程。')} /></span>}>
+  return <SettingsRow separated stackOnMobile align="start" className="local-generation-settings" label={<span className="flex items-center gap-1">{t('ComfyUI 随应用启停')}<HelpTip text={t('保存后于下次启动生效，已运行的 ComfyUI 会直接复用；退出时只关闭本次由 Pictide 启动的进程。')} /></span>}>
     {state.canConfigure === null ? <div className="flex flex-col items-start gap-2"><span className="text-sm text-muted-foreground">{t(state.error ? '读取启停设置失败。' : '正在读取…')}</span>
       {state.error && <IconButton icon={RefreshCw} label={t('重试')} onClick={() => void controller.load()} />}</div> : state.canConfigure === false ?
       <p className="text-sm text-muted-foreground">{t('请在运行 Pictide 的电脑上通过本机地址配置。')}</p> :

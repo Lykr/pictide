@@ -91,8 +91,18 @@ class Repository:
             CREATE TABLE IF NOT EXISTS roam_origins (
                 artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id),
                 candidate TEXT NOT NULL);
-            CREATE VIEW IF NOT EXISTS roam_images AS
-                SELECT a.id AS artifact_id FROM artifacts a
+            CREATE TABLE IF NOT EXISTS roam_positions (
+                job_id TEXT PRIMARY KEY REFERENCES roam_jobs(job_id),
+                roam_ts TEXT NOT NULL,
+                roam_id TEXT NOT NULL);
+            DROP VIEW IF EXISTS roam_images;
+            CREATE VIEW roam_images AS
+                SELECT a.id AS artifact_id,
+                       COALESCE(p.roam_ts, a.created_at) AS roam_ts,
+                       COALESCE(p.roam_id, a.id) AS roam_id,
+                       CASE WHEN p.job_id IS NOT NULL THEN a.created_at || '/' || a.id ELSE '' END AS roam_sub
+                FROM artifacts a
+                LEFT JOIN roam_positions p ON p.job_id=a.job_id
                 WHERE EXISTS (SELECT 1 FROM roam_jobs r WHERE r.job_id=a.job_id)
                    OR EXISTS (SELECT 1 FROM roam_origins o WHERE o.artifact_id=a.id);
             CREATE TABLE IF NOT EXISTS artifact_revision_offset (
@@ -329,12 +339,12 @@ class Repository:
         if anchor_id is None:
             ready = db.execute("SELECT count(*) FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL").fetchone()[0]
         else:
-            anchor = db.execute("SELECT a.created_at,a.id FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id WHERE a.id=? AND a.deleted_at IS NULL AND a.roam_hidden_at IS NULL", (anchor_id,)).fetchone()
+            anchor = db.execute("SELECT r.roam_ts,r.roam_id,r.roam_sub FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id WHERE a.id=? AND a.deleted_at IS NULL AND a.roam_hidden_at IS NULL", (anchor_id,)).fetchone()
             if anchor is None:
                 raise NotFoundError("当前漫游图片已清理或不存在，请刷新后重试。")
             ready = db.execute("SELECT count(*) FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL "
-                               "AND (a.created_at>? OR (a.created_at=? AND a.id>?))",
-                               (anchor["created_at"], anchor["created_at"], anchor["id"])).fetchone()[0]
+                               "AND (r.roam_ts,r.roam_id,r.roam_sub)>(?,?,?)",
+                               (anchor["roam_ts"], anchor["roam_id"], anchor["roam_sub"])).fetchone()[0]
         failure = db.execute("SELECT j.status,j.error FROM roam_jobs r JOIN jobs j ON j.id=r.job_id "
                              "WHERE r.epoch=? AND r.discarded_at IS NULL AND j.status IN ('failed','unknown','cancelled') "
                              "ORDER BY j.created_at DESC,j.id DESC LIMIT 1", (epoch,)).fetchone()
@@ -367,6 +377,59 @@ class Repository:
             result["job"] = self.job(identifier)
         return result
 
+    def roam_regenerate_source(self, artifact_id):
+        with self.connection() as db:
+            row = db.execute(
+                "SELECT j.positive, j.negative, j.prompt_snapshot, j.width, j.height, "
+                "ri.roam_ts, ri.roam_id, "
+                "COALESCE(r.candidate, o.candidate) AS candidate "
+                "FROM artifacts a "
+                "JOIN roam_images ri ON ri.artifact_id=a.id "
+                "JOIN jobs j ON j.id=a.job_id "
+                "LEFT JOIN roam_jobs r ON r.job_id=j.id "
+                "LEFT JOIN roam_origins o ON o.artifact_id=a.id "
+                "WHERE a.id=? AND a.deleted_at IS NULL AND a.roam_hidden_at IS NULL",
+                (artifact_id,),
+            ).fetchone()
+        if row is None:
+            raise NotFoundError("当前漫游图片已清理或不存在，请刷新后重试。")
+        prompt_snapshot = json.loads(row["prompt_snapshot"]) if row["prompt_snapshot"] else None
+        if row["candidate"]:
+            candidate = json.loads(row["candidate"])
+        else:
+            semantic = prompt_snapshot or row
+            candidate = {
+                "candidate_id": "",
+                "positive": semantic["positive"],
+                "negative": semantic["negative"],
+                "terms": [],
+            }
+        return {
+            "positive": row["positive"],
+            "negative": row["negative"],
+            "prompt_snapshot": prompt_snapshot,
+            "width": row["width"],
+            "height": row["height"],
+            "candidate": candidate,
+            "roam_position": (row["roam_ts"], row["roam_id"]),
+        }
+
+    def enqueue_roam_job(self, epoch, payload, candidate, position=None):
+        snapshot = json.dumps(candidate, ensure_ascii=False, allow_nan=False)
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            identifier = self._create_job(db, payload)
+            db.execute(
+                "INSERT INTO roam_jobs(job_id,epoch,candidate,created_at) VALUES (?,?,?,?)",
+                (identifier, epoch, snapshot, now()),
+            )
+            if position is not None:
+                db.execute(
+                    "INSERT INTO roam_positions(job_id,roam_ts,roam_id) VALUES (?,?,?)",
+                    (identifier, position[0], position[1]),
+                )
+        return self.job(identifier)
+
     def pause_roam(self, epoch, message):
         with self.connection() as db:
             db.execute("INSERT OR IGNORE INTO roam_runs(epoch,error) VALUES (?,?)", (epoch, message[:1000]))
@@ -382,12 +445,13 @@ class Repository:
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='roam_jobs'").fetchone() is None:
             return
         timestamp = now()
-        anchor = db.execute("SELECT a.created_at,a.id FROM roam_view v JOIN artifacts a ON a.id=v.artifact_id "
+        anchor = db.execute("SELECT r.roam_ts,r.roam_id,r.roam_sub FROM roam_view v JOIN artifacts a ON a.id=v.artifact_id "
+                            "JOIN roam_images r ON r.artifact_id=a.id "
                             "WHERE v.actor_id='local' AND a.deleted_at IS NULL AND a.roam_hidden_at IS NULL").fetchone()
-        newer = " AND (created_at>? OR (created_at=? AND id>?))" if anchor else ""
-        parameters = (anchor["created_at"], anchor["created_at"], anchor["id"]) if anchor else ()
+        newer = " AND (r.roam_ts,r.roam_id,r.roam_sub)>(?,?,?)" if anchor else ""
+        parameters = (anchor["roam_ts"], anchor["roam_id"], anchor["roam_sub"]) if anchor else ()
         db.execute("UPDATE artifacts SET roam_hidden_at=? WHERE deleted_at IS NULL AND roam_hidden_at IS NULL "
-                   "AND EXISTS (SELECT 1 FROM roam_images r WHERE r.artifact_id=artifacts.id)" + newer,
+                   "AND EXISTS (SELECT 1 FROM roam_images r WHERE r.artifact_id=artifacts.id" + newer + ")",
                    (timestamp, *parameters))
         db.execute("UPDATE roam_jobs SET discarded_at=? WHERE discarded_at IS NULL "
                    "AND job_id IN (SELECT id FROM jobs WHERE status IN ('queued','submitting','running','unknown'))", (timestamp,))
@@ -401,6 +465,7 @@ class Repository:
             db.execute("BEGIN")
             row = db.execute("SELECT r.candidate,j.id AS job_id,j.positive,j.negative FROM roam_jobs r JOIN jobs j ON j.id=r.job_id "
                              "WHERE r.epoch=? AND r.discarded_at IS NULL AND j.status IN ('queued','submitting','running','completed') "
+                             "AND NOT EXISTS (SELECT 1 FROM roam_positions p WHERE p.job_id=r.job_id) "
                              "ORDER BY j.created_at DESC,j.id DESC LIMIT 1", (epoch,)).fetchone()
             if row is None:
                 if anchor_id is None:
@@ -430,11 +495,12 @@ class Repository:
                      "json_extract(b.config,'$.name') AS backend_name,"
                      "COALESCE(json_extract(b.config,'$.kind'),'comfyui') AS backend_kind,json_type(b.config,'$.bindings.seed')='object' AS seed_applied "
                      "FROM jobs j LEFT JOIN roam_jobs r ON r.job_id=j.id "
+                     "LEFT JOIN roam_positions p ON p.job_id=j.id "
                      "JOIN backend_revisions b ON b.id=j.revision_id ")
             pending = db.execute(query + "WHERE j.backend_pending=1 ORDER BY j.created_at,j.id").fetchall()
             slots = max(0, limit - len(pending))
             queued = db.execute(query + "WHERE j.backend_pending=0 AND j.status='queued' AND j.backend_prompt_id IS NULL "
-                                "ORDER BY CASE WHEN r.job_id IS NULL THEN 0 ELSE 1 END,j.created_at,j.id LIMIT ?",
+                                "ORDER BY CASE WHEN r.job_id IS NULL THEN 0 WHEN p.job_id IS NOT NULL THEN 1 ELSE 2 END,j.created_at,j.id LIMIT ?",
                                 (slots,)).fetchall()
             return [{**self._job(row), "backend_pending": bool(row["backend_pending"])} for row in [*pending, *queued]]
 
@@ -608,20 +674,21 @@ class Repository:
     @staticmethod
     def _roam_anchor(db, identifier):
         """Keep a removed cursor near its original position, preferring older."""
-        row = db.execute("SELECT a.id,a.created_at,a.deleted_at,a.roam_hidden_at FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id WHERE a.id=?", (identifier,)).fetchone()
+        row = db.execute("SELECT a.id,a.created_at,a.deleted_at,a.roam_hidden_at,r.roam_ts,r.roam_id,r.roam_sub "
+                         "FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id WHERE a.id=?", (identifier,)).fetchone()
         if row and row["deleted_at"] is None and row["roam_hidden_at"] is None:
             return row
         if row:
-            older = db.execute("SELECT a.id,a.created_at FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id "
-                               "WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL AND (a.created_at<? OR (a.created_at=? AND a.id<?)) "
-                               "ORDER BY a.created_at DESC,a.id DESC LIMIT 1", (row["created_at"], row["created_at"], row["id"])).fetchone()
+            older = db.execute("SELECT a.id,a.created_at,r.roam_ts,r.roam_id,r.roam_sub FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id "
+                               "WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL AND (r.roam_ts,r.roam_id,r.roam_sub)<(?,?,?) "
+                               "ORDER BY r.roam_ts DESC,r.roam_id DESC,r.roam_sub DESC LIMIT 1", (row["roam_ts"], row["roam_id"], row["roam_sub"])).fetchone()
             if older:
                 return older
-            return db.execute("SELECT a.id,a.created_at FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id "
-                              "WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL AND (a.created_at>? OR (a.created_at=? AND a.id>?)) "
-                              "ORDER BY a.created_at,a.id LIMIT 1", (row["created_at"], row["created_at"], row["id"])).fetchone()
-        return db.execute("SELECT a.id,a.created_at FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id "
-                          "WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL ORDER BY a.created_at DESC,a.id DESC LIMIT 1").fetchone()
+            return db.execute("SELECT a.id,a.created_at,r.roam_ts,r.roam_id,r.roam_sub FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id "
+                              "WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL AND (r.roam_ts,r.roam_id,r.roam_sub)>(?,?,?) "
+                              "ORDER BY r.roam_ts,r.roam_id,r.roam_sub LIMIT 1", (row["roam_ts"], row["roam_id"], row["roam_sub"])).fetchone()
+        return db.execute("SELECT a.id,a.created_at,r.roam_ts,r.roam_id,r.roam_sub FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id "
+                          "WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL ORDER BY r.roam_ts DESC,r.roam_id DESC,r.roam_sub DESC LIMIT 1").fetchone()
 
     def roam_view(self, payload=None):
         if payload is not None:
@@ -667,7 +734,10 @@ class Repository:
             where_visible = "a.generated_hidden_at IS NULL" if source == "generate" else "a.roam_hidden_at IS NULL" if source == "roam" else "1"
             marker = None
             if before:
-                marker = db.execute(f"SELECT a.created_at,a.id FROM artifacts a WHERE a.id=? AND {where_source}",(before,)).fetchone()
+                if source == "roam":
+                    marker = db.execute("SELECT r.roam_ts,r.roam_id,r.roam_sub FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id WHERE a.id=?", (before,)).fetchone()
+                else:
+                    marker = db.execute(f"SELECT a.created_at,a.id FROM artifacts a WHERE a.id=? AND {where_source}",(before,)).fetchone()
                 if not marker:
                     raise ValidationError("图片分页位置无效，请刷新列表。")
             offset, anchor = 0, None
@@ -675,20 +745,33 @@ class Repository:
                 anchor = self._roam_anchor(db, around)
                 if anchor:
                     rank = db.execute("SELECT count(*) FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id "
-                                      "WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL AND (a.created_at>? OR (a.created_at=? AND a.id>?))",
-                                      (anchor["created_at"], anchor["created_at"], anchor["id"])).fetchone()[0]
+                                      "WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL AND (r.roam_ts,r.roam_id,r.roam_sub)>(?,?,?)",
+                                      (anchor["roam_ts"], anchor["roam_id"], anchor["roam_sub"])).fetchone()[0]
                     available = db.execute("SELECT count(*) FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL").fetchone()[0]
                     offset = max(0, min(rank - limit // 2, available - limit))
-            rows = db.execute(f"""SELECT a.*,j.positive,j.negative,j.prompt_snapshot,j.seed,j.width,j.height,f.value AS feedback,
-                CASE WHEN EXISTS (SELECT 1 FROM roam_jobs s WHERE s.job_id=a.job_id) THEN 'roam' ELSE 'generate' END AS source,
-                COALESCE(json_extract(r.config,'$.kind'),'comfyui') AS backend_kind,json_type(r.config,'$.bindings.seed')='object' AS seed_applied
-                FROM artifacts a JOIN jobs j ON j.id=a.job_id
-                JOIN backend_revisions r ON r.id=j.revision_id
-                LEFT JOIN feedback f ON f.artifact_id=a.id AND f.actor_id='local'
-                WHERE a.deleted_at IS NULL AND {where_source} AND {where_visible} AND {where_tags} AND (?=0 OR f.value=1)
-                AND (?=0 OR a.created_at<? OR (a.created_at=? AND a.id<?))
-                ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?""",
-                (int(liked),int(marker is not None),marker["created_at"] if marker else "",marker["created_at"] if marker else "",marker["id"] if marker else "",limit+1,offset))
+            if source == "roam":
+                rows = db.execute(f"""SELECT a.*,j.positive,j.negative,j.prompt_snapshot,j.seed,j.width,j.height,f.value AS feedback,
+                    CASE WHEN EXISTS (SELECT 1 FROM roam_jobs s WHERE s.job_id=a.job_id) THEN 'roam' ELSE 'generate' END AS source,
+                    COALESCE(json_extract(r.config,'$.kind'),'comfyui') AS backend_kind,json_type(r.config,'$.bindings.seed')='object' AS seed_applied
+                    FROM artifacts a JOIN roam_images ri ON ri.artifact_id=a.id
+                    JOIN jobs j ON j.id=a.job_id
+                    JOIN backend_revisions r ON r.id=j.revision_id
+                    LEFT JOIN feedback f ON f.artifact_id=a.id AND f.actor_id='local'
+                    WHERE a.deleted_at IS NULL AND {where_visible} AND {where_tags} AND (?=0 OR f.value=1)
+                    AND (?=0 OR (ri.roam_ts,ri.roam_id,ri.roam_sub)<(?,?,?))
+                    ORDER BY ri.roam_ts DESC,ri.roam_id DESC,ri.roam_sub DESC LIMIT ? OFFSET ?""",
+                    (int(liked),int(marker is not None),marker["roam_ts"] if marker else "",marker["roam_id"] if marker else "",marker["roam_sub"] if marker else "",limit+1,offset))
+            else:
+                rows = db.execute(f"""SELECT a.*,j.positive,j.negative,j.prompt_snapshot,j.seed,j.width,j.height,f.value AS feedback,
+                    CASE WHEN EXISTS (SELECT 1 FROM roam_jobs s WHERE s.job_id=a.job_id) THEN 'roam' ELSE 'generate' END AS source,
+                    COALESCE(json_extract(r.config,'$.kind'),'comfyui') AS backend_kind,json_type(r.config,'$.bindings.seed')='object' AS seed_applied
+                    FROM artifacts a JOIN jobs j ON j.id=a.job_id
+                    JOIN backend_revisions r ON r.id=j.revision_id
+                    LEFT JOIN feedback f ON f.artifact_id=a.id AND f.actor_id='local'
+                    WHERE a.deleted_at IS NULL AND {where_source} AND {where_visible} AND {where_tags} AND (?=0 OR f.value=1)
+                    AND (?=0 OR a.created_at<? OR (a.created_at=? AND a.id<?))
+                    ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?""",
+                    (int(liked),int(marker is not None),marker["created_at"] if marker else "",marker["created_at"] if marker else "",marker["id"] if marker else "",limit+1,offset))
             items = [self._artifact(r) for r in rows]
             has_more = len(items) > limit
             items = items[:limit]
@@ -866,16 +949,15 @@ class Repository:
                 return 0
             scope = """FROM artifacts a JOIN roam_images r ON r.artifact_id=a.id
                 WHERE a.deleted_at IS NULL AND a.roam_hidden_at IS NULL
-                AND (utc_timestamp(a.created_at)<utc_timestamp(?)
-                     OR (utc_timestamp(a.created_at)=utc_timestamp(?) AND a.id<?))"""
-            parameters = (anchor["created_at"], anchor["created_at"], anchor["id"])
+                AND (utc_timestamp(r.roam_ts),r.roam_id,r.roam_sub)<(utc_timestamp(?),?,?)"""
+            parameters = (anchor["roam_ts"], anchor["roam_id"], anchor["roam_sub"])
             excess = db.execute("SELECT count(*) " + scope, parameters).fetchone()[0] - max_history
             if excess <= 0:
                 return 0
             timestamp = now()
             rows = db.execute("SELECT a.id,a.local_path,EXISTS (SELECT 1 FROM feedback f WHERE f.artifact_id=a.id AND f.value=1) AS liked " + scope +
                               " AND (a.unliked_protected_until IS NULL OR utc_timestamp(a.unliked_protected_until)<=utc_timestamp(?))"
-                              " ORDER BY utc_timestamp(a.created_at),a.id LIMIT ?", (*parameters, timestamp, min(excess, limit))).fetchall()
+                              " ORDER BY utc_timestamp(r.roam_ts),r.roam_id,r.roam_sub LIMIT ?", (*parameters, timestamp, min(excess, limit))).fetchall()
             for row in rows:
                 if row["liked"]:
                     db.execute("UPDATE artifacts SET roam_hidden_at=? WHERE id=?", (timestamp, row["id"]))

@@ -25,7 +25,7 @@ GROUPS = {
         'tests.backend.roam.test_roam_playback_settings.RoamPlaybackSettingsTests.test_scroll_settings_preserve_generation_and_survive_restart',
         'tests.backend.generation.test_cloud_backends.CloudProtocolTests.test_openai_base64_and_actual_request_fields',
         'tests.backend.generation.test_cloud_backends.CloudProtocolTests.test_gemini_interactions_only_final_images_and_stateless',
-        'tests.backend.application.test_natural_prompts.NaturalPromptTests.test_stay_skips_llm_and_feedback_uses_semantic_snapshot',
+        'tests.backend.application.test_natural_prompts.NaturalPromptTests.test_regenerate_skips_llm_and_feedback_uses_semantic_snapshot',
         'tests.backend.application.test_natural_prompts.NaturalPromptTests.test_full_roam_settings_save_retries_failed_conversion_without_api_save',
         'tests.backend.application.test_llm_connections.LLMConnectionTests.test_named_connections_select_independently_and_protect_references',
         'tests.backend.application.test_canvas_pools.CanvasPoolTests.test_roam_records_pixel_choice_and_preserves_it_after_pool_edit_and_restart',

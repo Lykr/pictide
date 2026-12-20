@@ -17,11 +17,11 @@ git status --short --branch
 git diff
 ```
 
-使用独立任务分支。Codex 使用 `codex/<topic>`，其他贡献者可使用 `feat/`、`fix/` 或 `chore/`。并行任务或涉及运行实例的改动使用独立 worktree、数据目录与端口：
+使用独立任务分支。Codex 使用 `codex/<topic>`，其他贡献者可使用 `feat/`、`fix/` 或 `chore/`。并行任务或涉及运行实例的改动使用独立 worktree、数据目录与端口，并放在主检出已忽略的 `.worktrees/<task>/` 目录下：
 
 ```shell
-git worktree add ../pictide-example -b codex/example main
-cd ../pictide-example
+git worktree add .worktrees/example -b codex/example main
+cd .worktrees/example
 ```
 
 先确认分支和目录是否存在。Git 保存源码，忽略的数据与依赖分别准备。简单文档修改可直接使用干净检出。委派独立工作时，先明确文件归属、共享接口和交付要求。
@@ -36,7 +36,7 @@ cd ../pictide-example
 
 ## 首次准备检出目录
 
-源码开发需要 Git、Python 3.10+、Node.js 20.19+ 或 22.12+，以及 `web/package.json` 声明的 pnpm 版本。运行依赖在 `backend/requirements.txt`，离线处理依赖在 `corpus/requirements.txt`；前端按锁文件安装。
+源码开发需要 Git、Python 3.10+、Node.js 22.13+（`pnpm@11.25.0` 要求），以及 `web/package.json` 声明的 pnpm 版本。运行依赖在 `backend/requirements.txt`，离线处理依赖在 `corpus/requirements.txt`；前端按锁文件安装。
 
 按系统准备环境：
 
@@ -52,13 +52,11 @@ MiniLM 在 HTTP 服务启动前准备。便携包包含推理运行环境与固�
 
 ## 构建便携包
 
-按 [Windows](setup/windows.md#构建便携包)、[Linux](setup/linux.md#构建便携包) 或 [macOS](setup/macos.md#构建便携包) 准备原生构建环境，推荐 Python 3.12。在 `dev/runtime/builder/` 安装 `backend/requirements-release.txt`；本地处理原始元数据时另装 `corpus/requirements.txt`，此路径要求 Python 3.11+。
+按 [Windows](setup/windows.md#构建便携包)、[Linux](setup/linux.md#构建便携包) 或 [macOS](setup/macos.md#构建便携包) 准备原生构建环境，推荐 Python 3.12。在 `dev/runtime/builder/` 安装 `backend/requirements-release.txt`；勿通过 `PYTHONPATH` 或 site-packages 链接借用其他环境依赖，构建器会拒绝外部依赖。离线词库生产使用独立的 Python 3.11+ 环境并安装 `corpus/requirements.txt`。
 
 用该环境运行 `scripts/build_portable.py`，按锁文件安装前端依赖、检查类型、构建临时前端、准备资源、生成 PyInstaller 目录包并检查 ZIP。临时产物在 `dev/build/`，保留正在运行检出的 `web/dist/` 和应用 `data/`；无需先启动应用。
 
-默认词库配置为 `corpus/profiles/compact.json`，原始分片和下载清单长期放在 `dev/datasets/danbooru-2026/`，中间统计与已验证词库在 `dev/cache/portable/`。有效缓存支持离线准备；缺失资源按需下载和处理。清理构建缓存保留原始数据。
-
-通过 `--dataset-dir`、`--cache-dir` 和 `--profile` 选择目录及处理配置。`--prebuilt-library DIR` 使用与数据集修订、配置和处理代码匹配且已验证的 `vocabulary.sqlite3`、`report.json`。资源无效即停止，不回退原始统计，也不要求 PyArrow 或 SciPy，见[预构建词库](corpus.md#预构建词库)。
+便携包仅打包 `backend/setup/vocabularies.json` 与 `backend/recommendation/model.json` 固定下载清单，不含词库数据库或模型权重；构建无需原始数据集、已处理词库或语料处理依赖。启动时自动复用有效本地词库，否则交互式终端询问选择、非交互默认 `filtered`，可用 `--vocabulary filtered|all-ratings` 显式指定。见[词库版本](../guides/vocabularies.md)。
 
 构建保留 FastEmbed、ONNX Runtime、tokenizers 和 `backend/recommendation/model.json`，不下载或打包 MiniLM 权重。启动在开放 HTTP 前校验所选数据目录的模型文件；失败停止启动，下次恢复保留的分段下载。
 
@@ -70,7 +68,7 @@ Windows 包在 `_internal/` 旁提供 `Pictide.exe`，默认数据位置为旁�
 
 `.github/workflows/release.yml` 在推送 `v*` 标签时运行，使用原生 runner 构建 Windows x64、Linux x64、macOS ARM64、macOS Intel 便携包，以及 Linux amd64/arm64 Docker 镜像。标签去掉 `v` 后必须与 `backend/__init__.py`、`web/package.json` 的版本一致。
 
-1. 词库变化时，将[两版词库](../../dev/corpus.md#export-both-vocabulary-editions)发布为不可变的资源 Release。
+1. 词库变化时，将[两版词库](corpus.md#导出两版词库)发布为不可变的资源 Release。
 2. 按发布的版本清单更新 `backend/setup/vocabularies.json`，保留 Release 标签、文件大小和 SHA-256，与应用版本变更一起提交。
 3. 确认标签提交包含工作流、资源锁及一致版本，再创建并推送标签。例如两个源码版本均为 `0.5.0`：
 
@@ -80,6 +78,8 @@ git push origin v0.5.0
 ```
 
 每次发行使用新版本，保留已有发布版本与资源。
+
+需要显式重建已被删除的 Release 时，将对应标签移到目标提交后手动触发 `release.yml`，传入 `release_tag` 与 `replace_version: true`；工作流会确认 GitHub Release 不存在并仅允许替换该版本的 Docker 标签，稳定 `latest` 别名仍在新 Release 发布后推进。
 
 工作流将标签解析为唯一 commit，所有构建均检出该 SHA。`scripts/release_artifacts.py` 将便携包哈希、经过测试的镜像摘要与源码版本绑定；缺少平台或来源不一致时停止发布。不能从更新后的 `main` 单独构建镜像，再与旧安装包放在同一版本下。
 
@@ -100,6 +100,17 @@ core、ui 和 browser 检查通过后开始打包；每个便携包再验证启�
 可选 `source_ref` 指定已有分支或标签，来源记录保存实际检出提交；`previous_release` 固定旧版本，经认证的 GitHub CLI 下载，允许在不改标签的情况下验证升级。普通发行冒烟也使用工作流 token 查询 GitHub 元数据，避免共享 runner 匿名限额。令牌仅存在 CI，不随应用分发。
 
 若一个 macOS 构建失败、其他三个发行构建成功，可用手动 Mac 工作流验证同标签的失败架构。两种 macOS 构建均静态链接从源码构建的 cryptography，避免包内 OpenSSL dylib 冲突。发行恢复接收 `release_tag`、原 `build_run` 与成功的 `macos_run`，在 GitHub 内收集三份原产物和匹配的 Mac 替代产物，核对应用源码提交及包哈希，沿用报告、清单和校验步骤后发布。工作流修正可运行在 `main`，`source_ref` 将应用固定在原标签；拒绝替换已有平台资源或 Release。此恢复必须明确触发，普通分支推送仍不启动工作流。
+
+## 构建并验证 Docker
+
+`Dockerfile` 在 Node.js 阶段构建锁定前端依赖，再复制到 Python 3.12 运行时（仅安装 `backend/requirements.txt`，以 UID/GID `10001` 运行既有 CLI host）。全部可变状态位于 `/data`；词库与 MiniLM 沿用首启下载校验流程。
+
+```shell
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+python scripts/smoke_docker.py --image pictide:local
+```
+
+冒烟脚本创建独立临时 Compose 项目和卷，校验非 root 运行、HTTP/前端资源、CPU MiniLM 评分与宿主机网关连通性，再断网重建容器确认数据与资源持久化。报告保留在 `dev/verification/docker/`；部署与更新命令见 [Docker 指南](../guides/setup/docker.md)。
 
 ## 验证与提交
 

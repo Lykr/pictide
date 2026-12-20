@@ -52,6 +52,24 @@ test.describe('Desktop web UI ergonomics', () => {
 
     await page.keyboard.press('f');
     await expect(page.locator('#image-card')).toHaveClass(/immersive/);
+    // Opening the anchor panel in immersive mode must not auto-focus the '?' help tip or disable shortcuts.
+    const immersiveSrcBefore = await page.locator('#main-image').getAttribute('src');
+    await page.keyboard.press('a');
+    await expect(page.locator('.roam-anchor-popover')).toBeVisible();
+    expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-help') ?? false)).toBe(false);
+    await expect(page.locator('#pictide-tooltip')).toHaveCount(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('#main-image')).not.toHaveAttribute('src', immersiveSrcBefore);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#main-image')).toHaveAttribute('src', immersiveSrcBefore);
+    // Even after clicking the '?' help button, navigation and panel shortcuts keep working.
+    await page.locator('.roam-anchor-popover [data-help]').click();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('#main-image')).not.toHaveAttribute('src', immersiveSrcBefore);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#main-image')).toHaveAttribute('src', immersiveSrcBefore);
+    await page.keyboard.press('a');
+    await expect(page.locator('.roam-anchor-popover')).toBeHidden();
     await page.keyboard.press('f');
     await expect(page.locator('#image-card')).not.toHaveClass(/immersive/);
 
