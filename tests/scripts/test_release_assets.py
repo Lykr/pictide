@@ -59,6 +59,36 @@ class ReleaseDownloadsTests(unittest.TestCase):
             artifacts.release_downloads(self.root)
         self.assertFalse((self.root / artifacts.DIAGNOSTICS).exists())
 
+    def test_extract_release_notes_matches_exact_version_and_falls_back_cleanly(self):
+        changelog = self.root / 'CHANGELOG.md'
+        changelog.write_text(
+            '# Changelog\n\n'
+            '## v1.5.0-rc.1\n\nPrerelease notes.\n\n'
+            '## [v1.5.0] - 2026-12-20\n\nSummary line.\n\n### Highlights\n\n- Item A\n\n'
+            '## v1.4.0\n\nOlder release.\n\n'
+            '## v1.3.0\n\n\n',
+            encoding='utf-8',
+        )
+        self.assertEqual(
+            artifacts.extract_release_notes('v1.5.0', changelog),
+            'Summary line.\n\n### Highlights\n\n- Item A\n',
+        )
+        self.assertEqual(
+            artifacts.extract_release_notes('v1.5.0-rc.1', changelog),
+            'Prerelease notes.\n',
+        )
+        self.assertEqual(
+            artifacts.extract_release_notes('v1.4.0', changelog),
+            'Older release.\n',
+        )
+        self.assertIsNone(artifacts.extract_release_notes('v1.3.0', changelog))
+        self.assertIsNone(artifacts.extract_release_notes('v9.9.9', changelog))
+        self.assertIsNone(artifacts.extract_release_notes('v1.5.0', self.root / 'MISSING.md'))
+        # Real repository CHANGELOG.md resolves v1.5.0 cleanly.
+        repo_notes = artifacts.extract_release_notes('v1.5.0')
+        self.assertIsNotNone(repo_notes)
+        self.assertIn('Roam Regenerate', repo_notes)
+
 
 if __name__ == '__main__':
     unittest.main()

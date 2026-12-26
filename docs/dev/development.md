@@ -71,15 +71,16 @@ Windows packages expose `Pictide.exe` beside `_internal/`, with `data/` as the d
 `.github/workflows/release.yml` runs on pushed `v*` tags. It builds Windows x64, Linux x64, macOS ARM64, and macOS Intel packages, plus Linux amd64/arm64 Docker images, on native runners. The tag without `v` must match the versions in `backend/__init__.py` and `web/package.json`.
 
 1. Publish [vocabulary editions](corpus.md#export-both-vocabulary-editions) as immutable resource Release assets when the vocabulary changes.
-2. Update `backend/setup/vocabularies.json` from the published editions manifest when needed, retaining the release tag, edition file sizes and SHA-256 hashes. Commit the catalog and application version changes.
-3. Confirm the tagged commit includes the workflow, lock, and matching versions; create and push the version tag. For example, when both source versions are `0.5.0`:
+2. Update `backend/setup/vocabularies.json` from the published editions manifest when needed, retaining the release tag, edition file sizes and SHA-256 hashes.
+3. Bump `backend/__init__.py` and `web/package.json` to the same version, add the matching `## vX.Y.Z` release notes section to `CHANGELOG.md`, and commit the release changes. Skip redundant local deployment during release preparation when routine code changes have already been deployed locally.
+4. Confirm the tagged commit includes the workflow, lock, matching versions, and `CHANGELOG.md` entry; create and push the version tag. For example, when both source versions are `0.5.0`:
 
 ```shell
 git tag v0.5.0
-git push origin v0.5.0
+git push origin main v0.5.0
 ```
 
-Use a new version for each release; existing published versions and assets are preserved.
+During publication, `.github/workflows/release.yml` automatically extracts the matching `## vX.Y.Z` section from `CHANGELOG.md` as the GitHub Release notes (falling back to `--generate-notes` when no matching section exists), so no manual post-release note edit is needed. Use a new version for each release; existing published versions and assets are preserved.
 
 When explicitly recreating a release that has been deleted, move its tag to the intended commit and manually dispatch `release.yml` with `release_tag` and `replace_version: true`. The workflow verifies that no GitHub Release still exists, rebuilds and validates all outputs from the tag's resolved commit, and permits replacing only that versioned Docker tag. The default remains to reject an existing versioned image. The stable `latest` image advances only after the recreated GitHub Release is published.
 

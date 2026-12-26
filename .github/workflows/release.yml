@@ -362,12 +362,19 @@ jobs:
           assert len(list(directory.glob('build-report-*.json'))) == 4
           from scripts.release_updates import write_manifest
           write_manifest(directory)
-          from scripts.release_artifacts import release_downloads
+          from scripts.release_artifacts import extract_release_notes, release_downloads
           files = release_downloads(directory)
           from backend import __version__
           tag = os.environ['RELEASE_TAG']
           assert tag == 'v' + __version__, 'Release tag differs from source version'
-          command = ['gh', 'release', 'create', tag, '--verify-tag', '--generate-notes', '--draft', '--title', tag]
+          command = ['gh', 'release', 'create', tag, '--verify-tag', '--draft', '--title', tag]
+          notes = extract_release_notes(tag)
+          if notes:
+              notes_file = Path('dev/build/release-notes.md')
+              notes_file.write_text(notes, encoding='utf-8')
+              command.extend(['--notes-file', str(notes_file)])
+          else:
+              command.append('--generate-notes')
           if '-' in tag:
               command.append('--prerelease')
           command.extend(str(path) for path in files)

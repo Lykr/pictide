@@ -165,6 +165,27 @@ def release_downloads(directory):
     return sorted(files + [checksums])
 
 
+def extract_release_notes(tag, changelog_path=ROOT / 'CHANGELOG.md'):
+    """Extract the matching version section from CHANGELOG.md, or None if absent."""
+    path = Path(changelog_path)
+    if not path.is_file():
+        return None
+    version = tag[1:] if tag.startswith('v') else tag
+    heading = re.compile(rf'^##\s+\[?v?{re.escape(version)}\]?(?:[\s(]|$)')
+    collecting = False
+    body = []
+    for line in path.read_text(encoding='utf-8').splitlines():
+        if not collecting:
+            if heading.match(line):
+                collecting = True
+        elif re.match(r'^##\s+', line):
+            break
+        else:
+            body.append(line)
+    text = '\n'.join(body).strip()
+    return text + '\n' if text else None
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=['identity', 'native', 'verify'])

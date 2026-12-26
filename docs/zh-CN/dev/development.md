@@ -69,15 +69,16 @@ Windows 包在 `_internal/` 旁提供 `Pictide.exe`，默认数据位置为旁�
 `.github/workflows/release.yml` 在推送 `v*` 标签时运行，使用原生 runner 构建 Windows x64、Linux x64、macOS ARM64、macOS Intel 便携包，以及 Linux amd64/arm64 Docker 镜像。标签去掉 `v` 后必须与 `backend/__init__.py`、`web/package.json` 的版本一致。
 
 1. 词库变化时，将[两版词库](corpus.md#导出两版词库)发布为不可变的资源 Release。
-2. 按发布的版本清单更新 `backend/setup/vocabularies.json`，保留 Release 标签、文件大小和 SHA-256，与应用版本变更一起提交。
-3. 确认标签提交包含工作流、资源锁及一致版本，再创建并推送标签。例如两个源码版本均为 `0.5.0`：
+2. 按发布的版本清单更新 `backend/setup/vocabularies.json`，保留 Release 标签、文件大小和 SHA-256。
+3. 同步更新 `backend/__init__.py` 与 `web/package.json` 的版本号，并在 `CHANGELOG.md` 中新增对应的 `## vX.Y.Z` 发布说明，一并提交。日常改动验证后已自动部署本地环境，发版准备阶段无需重复本地部署。
+4. 确认标签提交包含工作流、资源锁、一致版本与 `CHANGELOG.md` 条目，再创建并推送标签。例如两个源码版本均为 `0.5.0`：
 
 ```shell
 git tag v0.5.0
-git push origin v0.5.0
+git push origin main v0.5.0
 ```
 
-每次发行使用新版本，保留已有发布版本与资源。
+发布阶段 `.github/workflows/release.yml` 会自动从 `CHANGELOG.md` 提取对应 `## vX.Y.Z` 章节作为 GitHub Release Notes（无匹配条目时自动回退到 `--generate-notes`），无需发布后再手动更新说明。每次发行使用新版本，保留已有发布版本与资源。
 
 需要显式重建已被删除的 Release 时，将对应标签移到目标提交后手动触发 `release.yml`，传入 `release_tag` 与 `replace_version: true`；工作流会确认 GitHub Release 不存在并仅允许替换该版本的 Docker 标签，稳定 `latest` 别名仍在新 Release 发布后推进。
 
