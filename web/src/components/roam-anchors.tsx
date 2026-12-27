@@ -46,7 +46,7 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
   });
   const [adding, setAdding] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const navigating = useRef(false);
+  const [selectedValue, setSelectedValue] = useState("");
   const rightButtonTerm = useRef<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -85,7 +85,18 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
   const occupied = new Set([...fixed, ...pinned, ...excluded]);
   const options = matches.filter(tag => !occupied.has(anchorKey(tag.name)));
   const custom = anchorKey(query) && !occupied.has(anchorKey(query)) && !matches.some(tag => anchorKey(tag.name) === anchorKey(query));
-  useEffect(() => { setSearchOpen(false); navigating.current = false; }, [open, immersive]);
+  const hasSuggestions = suggestionsOpen && (matchedTypes.length > 0 || options.length > 0);
+  const firstSuggestionValue = matchedTypes[0]
+    ? `type:${matchedTypes[0].id}`
+    : options[0]
+      ? String(options[0].id)
+      : custom
+        ? "__custom"
+        : "";
+  useEffect(() => { setSearchOpen(false); setSelectedValue(""); }, [open, immersive]);
+  useEffect(() => {
+    setSelectedValue(suggestionsOpen ? firstSuggestionValue : "");
+  }, [suggestionsOpen, query, firstSuggestionValue]);
   useEffect(() => {
     const toggle = () => setOpen(value => { if (!value) emitSignal("close-image-info"); return !value; });
     onSignal("toggle-roam-anchors", toggle);
@@ -128,10 +139,10 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
   };
   const add = async (value = query) => {
     const text = normalize(value);
-    if (anchorKey(text) && (occupied.has(anchorKey(text)) || await save(text))) { setQuery(""); setAdding(false); setSearchOpen(false); navigating.current = false; }
+    if (anchorKey(text) && (occupied.has(anchorKey(text)) || await save(text))) { setQuery(""); setAdding(false); setSearchOpen(false); setSelectedValue(""); }
   };
   const addType = async (typeId: string) => {
-    if (await toggleType(typeId)) { setQuery(""); setAdding(false); setSearchOpen(false); navigating.current = false; }
+    if (await toggleType(typeId)) { setQuery(""); setAdding(false); setSearchOpen(false); setSelectedValue(""); }
   };
   const hasTyped = pinnedTypes.length > 0 || terms.some(text => (resolvedTypes[text]?.length ?? 0) > 0);
   const showTypeToggle = hasTyped || tagTypes.length > 0;
@@ -156,11 +167,11 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
         <Button variant="ghost" size="icon-sm" aria-label={t("收起锚点")} data-tooltip={t("收起锚点")} onClick={() => { setOpen(false); triggerRef.current?.focus({ preventScroll: true }); }}><X aria-hidden="true" /></Button>
       </div>
     </div>
-    <Command shouldFilter={false} loop className="roam-anchor-add h-auto w-auto overflow-visible bg-transparent p-0" data-open={adding}>
+    <Command shouldFilter={false} loop value={selectedValue} onValueChange={setSelectedValue} className="roam-anchor-add h-auto w-auto overflow-visible bg-transparent p-0" data-open={adding}>
       <Popover open={suggestionsOpen} onOpenChange={setSearchOpen}>
         <PopoverAnchor asChild><div className="roam-anchor-entry">
           <div className="roam-anchor-query min-w-0 flex-1"><CommandInput ref={inputRef} value={query}
-            onValueChange={text => { setQuery(text); setSearchOpen(true); navigating.current = false; }}
+            onValueChange={text => { setQuery(text); setSearchOpen(true); }}
             onFocus={() => setSearchOpen(true)} onClick={() => setSearchOpen(true)} aria-expanded={suggestionsOpen}
             aria-label={t("添加锚点")} placeholder={t("输入提示词，回车添加")}
             data-tooltip={t("输入完整提示词并回车添加，也可选择词库标签或标签类型。")} data-tooltip-hover-only=""
@@ -169,8 +180,8 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
                 if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); }
                 return;
               }
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") { navigating.current = true; setSearchOpen(true); }
-              if (event.key === "Enter" && query.trim() && (!navigating.current || !suggestionsOpen || (!options.length && !matchedTypes.length))) {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") setSearchOpen(true);
+              if (event.key === "Enter" && query.trim() && !hasSuggestions) {
                 event.preventDefault(); event.stopPropagation(); void add();
               }
             }} /></div>
@@ -212,8 +223,8 @@ export function RoamAnchors({ children }: { children: (trigger: ReactNode, panel
               })}
             </CommandGroup>}
             <CommandGroup heading={matchedTypes.length > 0 ? t("标签") : undefined}>
-              {custom && <CommandItem value="__custom" onSelect={() => void add()}><span className="min-w-0 flex-1 break-words">{tr`添加：${query}`}</span></CommandItem>}
               {options.map(tag => <CommandItem key={tag.id} value={String(tag.id)} onSelect={() => void add(tag.name)}><span className="min-w-0 flex-1 break-words">{tag.name}</span></CommandItem>)}
+              {custom && <CommandItem value="__custom" onSelect={() => void add()}><span className="min-w-0 flex-1 break-words">{tr`添加：${query}`}</span></CommandItem>}
             </CommandGroup>
           </CommandList>
         </PopoverContent>

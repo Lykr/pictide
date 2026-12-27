@@ -76,9 +76,17 @@ for (const width of [1365, 390]) test(`anchor library selection, free text and f
   expect(await suggestions.evaluate(el => !document.fullscreenElement || document.fullscreenElement.contains(el))).toBe(true);
   await withinViewport(page, suggestions);
   await capture(page, testInfo, `immersive-suggestions-${width}`);
+  // Pressing ArrowDown moves from the highlighted first suggestion ("garden") to the custom "Add: gard" item.
+  await expect(page.getByRole('option', { name: 'garden', exact: true })).toHaveAttribute('data-selected', 'true');
   await input.press('ArrowDown');
   await input.press('Enter');
-  await expect.poll(() => pins(page)).toEqual(['blue sky', 'quiet evening light', 'garden']);
+  await expect.poll(() => pins(page)).toEqual(['blue sky', 'quiet evening light', 'gard']);
+  // Pressing Enter directly when a first suggestion is highlighted selects that suggestion ("garden").
+  input = await entry(page);
+  await input.fill('gard');
+  await expect(page.getByRole('option', { name: 'garden', exact: true })).toHaveAttribute('data-selected', 'true');
+  await input.press('Enter');
+  await expect.poll(() => pins(page)).toEqual(['blue sky', 'quiet evening light', 'gard', 'garden']);
   await expect(card.locator('.roam-anchor-popover')).toBeVisible();
   await expect(card).toHaveClass(/immersive/);
   input = await entry(page);

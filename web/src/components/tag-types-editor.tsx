@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, LoaderCircle, Plus, Save, Shuffle, Trash2, X } from "lucide-react";
 import { t, tr } from "../i18n/index.mjs";
 import { emitSignal } from "../shared/signals.mjs";
@@ -29,13 +29,19 @@ export function TagTypesEditor({ visible }: { visible: boolean }) {
   const [builtinFilter, setBuiltinFilter] = useState("");
   const [busy, setBusy] = useState<"" | "save" | "delete">("");
   const [saved, setSaved] = useState(false);
-  const navigating = useRef(false);
+  const [selectedValue, setSelectedValue] = useState("");
 
-  const { matches, loading: searching } = useVocabularySearch(tagQuery, visible && searchOpen);
+  const suggestionsOpen = visible && searchOpen && !busy;
+  const { matches, loading: searching } = useVocabularySearch(tagQuery, suggestionsOpen);
   const occupied = useMemo(() => new Set(tags.map(v => cleanTag(v).toLowerCase())), [tags]);
   const options = matches.filter(tag => !occupied.has(cleanTag(tag.name).toLowerCase()));
   const canAddCustom = !!cleanTag(tagQuery) && !occupied.has(cleanTag(tagQuery).toLowerCase())
     && !matches.some(tag => cleanTag(tag.name).toLowerCase() === cleanTag(tagQuery).toLowerCase());
+  const hasSuggestions = suggestionsOpen && options.length > 0;
+  const firstSuggestionValue = options[0] ? String(options[0].id) : canAddCustom ? "__custom" : "";
+  useEffect(() => {
+    setSelectedValue(suggestionsOpen ? firstSuggestionValue : "");
+  }, [suggestionsOpen, tagQuery, firstSuggestionValue]);
 
   const loadItem = (item: TagTypeItem | null) => {
     setSelectedId(item?.id ?? "");
@@ -53,7 +59,7 @@ export function TagTypesEditor({ visible }: { visible: boolean }) {
     setTagQuery("");
     setSearchOpen(false);
     setSaved(false);
-    navigating.current = false;
+    setSelectedValue("");
   };
 
   const removeTag = (target: string) => {
@@ -158,20 +164,20 @@ export function TagTypesEditor({ visible }: { visible: boolean }) {
         </div>
         <div className="cooc-field">
           <div className="cooc-field-heading"><Label>{t("包含标签")}</Label></div>
-          <Command shouldFilter={false} className="h-auto overflow-visible bg-transparent p-0">
-            <Popover open={searchOpen && !busy} onOpenChange={setSearchOpen}>
+          <Command shouldFilter={false} loop value={selectedValue} onValueChange={setSelectedValue} className="h-auto overflow-visible bg-transparent p-0">
+            <Popover open={suggestionsOpen} onOpenChange={setSearchOpen}>
               <PopoverAnchor asChild>
                 <div className="min-w-0">
                   <CommandInput disabled={!!busy} value={tagQuery} placeholder={t("输入提示词，回车添加")} aria-label={t("添加类型标签")}
                     onFocus={() => setSearchOpen(true)} onClick={() => setSearchOpen(true)}
-                    onValueChange={value => { setTagQuery(value); setSearchOpen(true); navigating.current = false; }}
+                    onValueChange={value => { setTagQuery(value); setSearchOpen(true); }}
                     onKeyDown={event => {
                       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
                         if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); }
                         return;
                       }
-                      if (event.key === "ArrowDown" || event.key === "ArrowUp") navigating.current = true;
-                      if (event.key === "Enter" && tagQuery.trim() && (!navigating.current || !options.length)) {
+                      if (event.key === "ArrowDown" || event.key === "ArrowUp") setSearchOpen(true);
+                      if (event.key === "Enter" && tagQuery.trim() && !hasSuggestions) {
                         event.preventDefault(); event.stopPropagation(); addTag(tagQuery);
                       }
                     }} />
@@ -181,8 +187,8 @@ export function TagTypesEditor({ visible }: { visible: boolean }) {
                 <CommandList label={t("匹配标签")}>
                   <CommandEmpty>{searching ? t("搜索中…") : t("输入完整提示词并回车添加")}</CommandEmpty>
                   <CommandGroup>
-                    {canAddCustom && <CommandItem value="__custom" onSelect={() => addTag(tagQuery)}>{tr`添加：${tagQuery}`}</CommandItem>}
                     {options.map(tag => <CommandItem key={tag.id} value={String(tag.id)} onSelect={() => addTag(tag.name)}><span className="break-words">{tag.name}</span></CommandItem>)}
+                    {canAddCustom && <CommandItem value="__custom" onSelect={() => addTag(tagQuery)}>{tr`添加：${tagQuery}`}</CommandItem>}
                   </CommandGroup>
                 </CommandList>
               </PopoverContent>

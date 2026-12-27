@@ -87,7 +87,7 @@ function FixedTags({ label, values, onChange, disabled, visible, positive = fals
     return () => { clearTimeout(timer); abort.abort(); };
   }, [termKey]);
   const list = useRef<HTMLDivElement>(null);
-  const navigating = useRef(false);
+  const [selectedValue, setSelectedValue] = useState("");
   const move = (from: number, to: number) => {
     const next = [...values];
     next.splice(to, 0, next.splice(from, 1)[0]);
@@ -100,22 +100,28 @@ function FixedTags({ label, values, onChange, disabled, visible, positive = fals
   const add = (text: string) => {
     const value = text.trim().replaceAll("_", " ");
     if (!value || values.some(item => normalized(item) === normalized(value))) return;
-    onChange([...values, value]); setQuery(""); setOpen(false); navigating.current = false;
+    onChange([...values, value]); setQuery(""); setOpen(false); setSelectedValue("");
   };
   const options = matches.filter(item => !values.some(value => normalized(value) === normalized(item.name)));
   const custom = query.trim() && !matches.some(item => normalized(item.name) === normalized(query)) && !values.some(item => normalized(item) === normalized(query));
+  const suggestionsOpen = open && !disabled;
+  const hasSuggestions = suggestionsOpen && options.length > 0;
+  const firstSuggestionValue = options[0] ? String(options[0].id) : custom ? "__custom" : "";
+  useEffect(() => {
+    setSelectedValue(suggestionsOpen ? firstSuggestionValue : "");
+  }, [suggestionsOpen, query, firstSuggestionValue]);
   return <section className="cooc-fixed">
     <div className="cooc-section-heading"><h2>{label}</h2><HelpTip text={t("每次生成均保留这些词，按列表顺序输出。")} /></div>
-    <Command shouldFilter={false} className="h-auto overflow-visible bg-transparent p-0"><Popover open={open && !disabled} onOpenChange={setOpen}>
-      <PopoverAnchor asChild><div className="cooc-fixed-picker"><div className="min-w-0"><CommandInput disabled={disabled} value={query} placeholder={t("输入提示词，回车添加")} aria-label={tr`添加${label}`} data-tooltip={t("输入完整提示词并回车添加，也可选择词库匹配项。")} data-tooltip-hover-only="" onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onValueChange={(value: string) => { setQuery(value); setOpen(true); navigating.current = false; }} onKeyDown={event => {
+    <Command shouldFilter={false} loop value={selectedValue} onValueChange={setSelectedValue} className="h-auto overflow-visible bg-transparent p-0"><Popover open={suggestionsOpen} onOpenChange={setOpen}>
+      <PopoverAnchor asChild><div className="cooc-fixed-picker"><div className="min-w-0"><CommandInput disabled={disabled} value={query} placeholder={t("输入提示词，回车添加")} aria-label={tr`添加${label}`} data-tooltip={t("输入完整提示词并回车添加，也可选择词库匹配项。")} data-tooltip-hover-only="" onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onValueChange={(value: string) => { setQuery(value); setOpen(true); }} onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); } return; }
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") navigating.current = true;
-        if (event.key === "Enter" && query.trim() && (!navigating.current || !options.length)) { event.preventDefault(); event.stopPropagation(); add(query); }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") setOpen(true);
+        if (event.key === "Enter" && query.trim() && !hasSuggestions) { event.preventDefault(); event.stopPropagation(); add(query); }
       }} /></div><PopoverTrigger asChild><IconButton disabled={disabled} icon={ChevronsUpDown} label={tr`展开${label}匹配项；点击或用方向键选择后回车添加`} /></PopoverTrigger></div></PopoverAnchor>
       <PopoverContent className="min-w-72 p-0" align="start" onOpenAutoFocus={event => event.preventDefault()}><CommandList label={tr`${label}匹配项`}>
         <CommandEmpty>{loading ? t("搜索中…") : t("输入完整提示词并回车添加")}</CommandEmpty>
-        <CommandGroup>{custom && <CommandItem value="__custom" onSelect={() => add(query)}>{tr`添加：${query}`}</CommandItem>}
-          {options.map(tag => <CommandItem key={tag.id} value={String(tag.id)} onSelect={() => add(tag.name)}><span className="break-words">{tag.name}</span></CommandItem>)}</CommandGroup>
+        <CommandGroup>{options.map(tag => <CommandItem key={tag.id} value={String(tag.id)} onSelect={() => add(tag.name)}><span className="break-words">{tag.name}</span></CommandItem>)}
+          {custom && <CommandItem value="__custom" onSelect={() => add(query)}>{tr`添加：${query}`}</CommandItem>}</CommandGroup>
       </CommandList></PopoverContent>
     </Popover></Command>
     <div className="cooc-fixed-list" ref={list}>{values.map((value, index) => <div className="cooc-fixed-row" key={index}>
