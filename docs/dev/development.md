@@ -127,6 +127,7 @@ Before committing, run `git diff --check`, review the diff, stage explicit task 
 
 ### Commit conventions
 
+- Commit every completed, verified change as its own focused commit rather than leaving finished changes uncommitted in the working tree.
 - Write commit titles and bodies in English. Use `type: short summary` or `type(scope): short summary`, for example `fix(roam): defer prefetch after anchor changes`.
 - Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `chore`, and `revert`.
 - Keep each commit focused on one complete purpose. Add rationale and verification in the body when useful.

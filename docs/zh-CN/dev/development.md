@@ -123,6 +123,7 @@ python scripts/smoke_docker.py --image pictide:local
 
 ### Commit 规范
 
+- 每完成并验证一项变更后，即刻为其提交一个独立的 commit，不将已完成的改动遗留在工作区。
 - 标题与正文使用英文，格式为 `type: short summary` 或 `type(scope): short summary`，如 `fix(roam): defer prefetch after anchor changes`。
 - 类型为 `feat`、`fix`、`docs`、`refactor`、`perf`、`test`、`chore` 或 `revert`。
 - 每次提交围绕一个完整目的，按需在正文解释原因和验证。
