@@ -316,6 +316,8 @@ class CandidateService:
                     eligible = fresh
             if eligible:
                 weights = {tag["id"]: weight for tag, weight in state.choices()}
+                if not weights and state.relax():
+                    weights = {tag["id"]: weight for tag, weight in state.choices()}
                 coherent = [(tag, weights[tag["id"]]) for tag in eligible if tag["id"] in weights]
                 if coherent:
                     picked = rng.choices([item[0] for item in coherent], [item[1] for item in coherent], k=1)[0]
@@ -358,6 +360,12 @@ class CandidateService:
                 choices = [(tag, weight) for tag, weight in choices
                            if keyword_text(tag["name"]) not in excluded_terms and
                            not matches_blocked_keyword(tag["name"], document["blocked_keywords"])]
+            if not choices and state.relax():
+                choices = state.choices()
+                if excluded_terms or document["blocked_keywords"]:
+                    choices = [(tag, weight) for tag, weight in choices
+                               if keyword_text(tag["name"]) not in excluded_terms and
+                               not matches_blocked_keyword(tag["name"], document["blocked_keywords"])]
             if not choices:
                 return variable, "no_eligible_tags"
             if tag_type_map is None:

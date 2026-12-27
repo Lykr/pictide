@@ -47,7 +47,7 @@ Under **Settings → Roam**, configure defaults used for new roaming images:
 - **Display time** (default `8` s, range `1–600`): per-image duration for Single-mode autoplay.
 - **Candidate count** (default `10`, range `1–20`) and **Strong candidate multiplier** (default `2`, range `1–5`): candidate pool size for new tasks and the extra factor used when Strong recommendation strength is selected.
 - **Max tags limit** (default `45`, range `0–1000`): caps total positive tags in Roam (`0` removes the extra cap) while keeping all pinned anchors.
-- **Relaxed fallback** (default on), **Relaxation anchor threshold** (default `4`, range `2–50`), and **Target candidate pool** (default `60`, range `10–500`): relaxes strict all-anchor co-occurrence matching when many anchors are active and the candidate pool falls below target.
+- **Relaxed fallback** (default on), **Relaxation anchor threshold** (default `4`, range `2–50`), and **Target candidate pool** (default `60`, range `10–500`): relaxes strict all-anchor co-occurrence matching only when many anchors are active and the strict intersection runs out of eligible candidates, aiming to keep at least the target pool size.
 
 ## Canvas pools
 

@@ -34,7 +34,7 @@ export function RoamSettings() {
 </SettingsRow>
 <div className="form-grid" hidden={!relaxEnabled}>
 <div className="settings-field"><Label htmlFor="roam-relax-min-anchors"><span className="field-caption">{t("触发锚点数")}<HelpTip text={t("至少达到该锚点数量时才启用宽松回退，默认 4。")} /></span></Label><Input id="roam-relax-min-anchors" {...roamInput("relax_min_anchors")} type="number" min="2" max="50" step="1" disabled={!relaxEnabled} required /></div>
-<div className="settings-field"><Label htmlFor="roam-relax-pool-target"><span className="field-caption">{t("候选池目标数")}<HelpTip text={t("严格交集候选少于该数量时切换为宽松回退，并尽量维持该规模的候选池，默认 60。")} /></span></Label><Input id="roam-relax-pool-target" {...roamInput("relax_pool_target")} type="number" min="10" max="500" step="1" disabled={!relaxEnabled} required /></div>
+<div className="settings-field"><Label htmlFor="roam-relax-pool-target"><span className="field-caption">{t("候选池目标数")}<HelpTip text={t("严格交集无可用候选时切换为宽松回退，并尽量维持该规模的候选池，默认 60。")} /></span></Label><Input id="roam-relax-pool-target" {...roamInput("relax_pool_target")} type="number" min="10" max="500" step="1" disabled={!relaxEnabled} required /></div>
 </div>
 </fieldset>
 <div className="dialog-footer"><IconButton id="roam-save" type="submit" className={state.roamSaving ? '[&_svg]:animate-spin' : ''} icon={state.roamSaving ? LoaderCircle : Save} label={t("保存漫游设置")} disabled={state.roamSaving} aria-busy={state.roamSaving} /></div>

@@ -430,22 +430,23 @@ class HighAnchorRichnessTests(unittest.TestCase):
     def test_relaxed_scoring_penalizes_unmatched_anchors(self):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.executemany("INSERT INTO tags VALUES(?,?,?)", [
-                (1, "a1", 1000), (2, "a2", 1000), (3, "a3", 1000), (4, "a4", 1000),
-                (5, "full_match", 500),
-                (6, "partial_high_pmi", 500),
+                (1, "a1", 1000), (2, "a2", 1000), (3, "a3", 1000), (4, "a4", 1000), (5, "a5", 1000),
+                (6, "high_match", 500),
+                (7, "partial_high_pmi", 500),
             ])
             db.executemany("INSERT INTO correlations VALUES(?,?,?,?)", [
-                # full_match matches all 4 anchors with PMI 1.2 -> total=4.8, full avg=1.2
-                (1, 5, 1.2, 100), (2, 5, 1.2, 100), (3, 5, 1.2, 100), (4, 5, 1.2, 100),
-                # partial_high_pmi matches only 2 anchors with PMI 1.8 -> total=3.6, full avg=0.9 (< 1.2)
+                # Strict all-5 intersection is empty -> relaxed mode activates on exhaustion.
+                # high_match matches 4/5 anchors with PMI 1.2 -> total=4.8, full avg=0.96
+                (1, 6, 1.2, 100), (2, 6, 1.2, 100), (3, 6, 1.2, 100), (4, 6, 1.2, 100),
+                # partial_high_pmi matches only 2/5 anchors with PMI 1.8 -> total=3.6, full avg=0.72 (< 0.96)
                 # (old total/count gave 1.8 > 1.2!)
-                (1, 6, 1.8, 100), (2, 6, 1.8, 100),
+                (1, 7, 1.8, 100), (2, 7, 1.8, 100),
             ])
         doc = dict(
-            base_positive=["a1", "a2", "a3", "a4"],
+            base_positive=["a1", "a2", "a3", "a4", "a5"],
             base_negative=[],
-            min_tags=5,
-            max_tags=5,
+            min_tags=6,
+            max_tags=6,
             pmi_threshold=0.5,
             min_cooccurrence=50,
             change_budget=1,
@@ -455,9 +456,58 @@ class HighAnchorRichnessTests(unittest.TestCase):
         state = prepared.expansion()
         self.assertTrue(state.is_relaxed)
         weights = {tag["name"]: weight for tag, weight in state.choices()}
-        self.assertGreater(weights["full_match"], weights["partial_high_pmi"])
-        self.assertAlmostEqual(weights["full_match"], 1.0)
-        self.assertAlmostEqual(weights["partial_high_pmi"], 2.0 ** (0.9 - 1.2), places=6)
+        self.assertGreater(weights["high_match"], weights["partial_high_pmi"])
+        self.assertAlmostEqual(weights["high_match"], 1.0)
+        self.assertAlmostEqual(weights["partial_high_pmi"], 2.0 ** (0.72 - 0.96), places=6)
+
+    def test_deferred_relaxation_stays_strict_until_exhausted(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany("INSERT INTO tags VALUES(?,?,?)", [
+                (1, "a1", 1000), (2, "a2", 1000), (3, "a3", 1000), (4, "a4", 1000),
+                (5, "strict_1", 500),
+                (6, "strict_2", 500),
+                (7, "relaxed_only", 500),
+                (8, "strict_blocked", 500),
+            ])
+            db.executemany("INSERT INTO correlations VALUES(?,?,?,?)", [
+                # strict_1 and strict_2 match all 4 anchors (strict pool size = 2, well below relax_pool_target=60)
+                (1, 5, 1.0, 100), (2, 5, 1.0, 100), (3, 5, 1.0, 100), (4, 5, 1.0, 100),
+                (1, 6, 1.0, 100), (2, 6, 1.0, 100), (3, 6, 1.0, 100), (4, 6, 1.0, 100),
+                (5, 6, 1.0, 100),
+                # relaxed_only matches only 3 anchors (high PMI so it would outscore strict tags if prematurely relaxed)
+                (1, 7, 4.0, 100), (2, 7, 4.0, 100), (3, 7, 4.0, 100),
+                (5, 7, 1.0, 100), (6, 7, 1.0, 100),
+                # strict_blocked matches all 4 anchors but is blocked by keyword
+                (1, 8, 1.0, 100), (2, 8, 1.0, 100), (3, 8, 1.0, 100), (4, 8, 1.0, 100),
+            ])
+        doc = dict(
+            base_positive=["a1", "a2", "a3", "a4"],
+            base_negative=[],
+            min_tags=6,
+            max_tags=6,
+            pmi_threshold=0.5,
+            min_cooccurrence=50,
+            change_budget=1,
+            blocked_keywords=["blocked"],
+        )
+        # Initial state must stay STRICT even though strict pool (3 < 60) is far below relax_pool_target.
+        prepared = self.service._prepare_generation(dict(preset_id="defer", document=doc, mode="fixed_seed", seed=1))
+        state = prepared.expansion()
+        self.assertFalse(state.is_relaxed)
+        self.assertEqual({tag["name"] for tag, _ in state.choices()}, {"strict_1", "strict_2", "strict_blocked"})
+
+        # Asking for 2 new tags (total 6) consumes ONLY strict_1 and strict_2; relaxed_only never intrudes!
+        for seed in range(20):
+            res = self.service.generate(dict(preset_id="defer", document=doc, mode="fixed_seed", seed=seed))
+            added = set(res["positive"].split(", ")) - {"a1", "a2", "a3", "a4"}
+            self.assertEqual(added, {"strict 1", "strict 2"})
+
+        # Asking for 3 new tags (total 7) exhausts strict_1 & strict_2 (only strict_blocked remains, filtered out),
+        # so _extend lazily falls back to relaxed_only on demand!
+        doc_extra = dict(doc, min_tags=7, max_tags=7)
+        res_extra = self.service.generate(dict(preset_id="defer", document=doc_extra, mode="fixed_seed", seed=1))
+        added_extra = set(res_extra["positive"].split(", ")) - {"a1", "a2", "a3", "a4"}
+        self.assertEqual(added_extra, {"strict 1", "strict 2", "relaxed only"})
 
 
 if __name__ == "__main__":

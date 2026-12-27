@@ -34,7 +34,7 @@
 | `strong_candidate_multiplier` | 整数 1–5 | 2 |
 | `relax_enabled` | 布尔值；高锚点时是否启用法定人数宽松回退与词频抑制 | `true` |
 | `relax_min_anchors` | 整数 2–50；触发宽松回退的最少锚点数 | 4 |
-| `relax_pool_target` | 整数 10–500；严格交集少于该数时回退，并尽量维持该候选池规模 | 60 |
+| `relax_pool_target` | 整数 10–500；严格交集无可用候选切换宽松回退后，尽量维持的候选池规模 | 60 |
 | `max_tags_limit` | 整数 0–1000；漫游单次正向标签总数上限（含预设固定词、锚点与随机标签），0 表示不额外限制；锚点已超上限时全部保留且不再补充随机词 | 45 |
 | `pinned_canvas` | `{width,height}`，1–16384 的整数像素，须受当前 API 支持；null 恢复漫游设置 | `null` |
 | `pinned_positive` | 非空完整词项的字符串数组 | `[]` |

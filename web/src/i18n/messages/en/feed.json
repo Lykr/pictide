@@ -149,7 +149,7 @@
   "触发锚点数": "Relaxation anchor threshold",
   "至少达到该锚点数量时才启用宽松回退，默认 4。": "Minimum number of active anchors before relaxed fallback applies. Default: 4.",
   "候选池目标数": "Target candidate pool",
-  "严格交集候选少于该数量时切换为宽松回退，并尽量维持该规模的候选池，默认 60。": "Switch to relaxed fallback when the strict intersection falls below this count, and aim to keep at least this many candidates. Default: 60.",
+  "严格交集无可用候选时切换为宽松回退，并尽量维持该规模的候选池，默认 60。": "When the strict intersection runs out of eligible candidates, switch to relaxed fallback and aim to keep at least this many candidates. Default: 60.",
   "最大标签数": "Max tags limit",
   "基于当前提示词重新生成 · R": "Regenerate with current prompt · R",
   "正在基于当前提示词重新生成…": "Regenerating with current prompt…",

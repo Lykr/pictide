@@ -36,10 +36,12 @@ class PreparedGeneration:
         self._base = None
         self._conflict_limit = None
         self._conflict_limit_loaded = False
+        self._relations = {}
         self._tags_lock = threading.Lock()
         self._tag_types_lock = threading.Lock()
         self._base_lock = threading.Lock()
         self._dataset_lock = threading.Lock()
+        self._relations_lock = threading.Lock()
 
     def tags(self):
         with self._tags_lock:
@@ -63,19 +65,32 @@ class PreparedGeneration:
                 self._conflict_limit_loaded = True
             return self._conflict_limit
 
-    def _relaxed_base(self):
+    def anchor_relations(self, anchor_id):
+        with self._relations_lock:
+            rows = self._relations.get(anchor_id)
+        if rows is None:
+            rows = self.store.anchor_relations(anchor_id)
+            with self._relations_lock:
+                self._relations.setdefault(anchor_id, rows)
+                rows = self._relations[anchor_id]
+        return rows
+
+    def relaxed_pool(self, anchors=None):
         if self.allowed_ids is not None and not self.allowed_ids:
+            return {}
+        active_anchors = self.anchors if anchors is None else anchors
+        if not active_anchors:
             return {}
         document = self.document
         allowed = self.allowed_ids
-        anchor_ids = {tag["id"] for tag in self.anchors}
+        anchor_ids = {tag["id"] for tag in active_anchors}
         pmi_threshold = document["pmi_threshold"]
         min_cooccurrence = document["min_cooccurrence"]
         matches = {}
         explicit_vetoed = set()
         present_by_anchor = {}
-        for anchor in sorted(self.anchors, key=lambda tag: tag["post_count"]):
-            rows = self.store.anchor_relations(anchor["id"])
+        for anchor in sorted(active_anchors, key=lambda tag: tag["post_count"]):
+            rows = self.anchor_relations(anchor["id"])
             present = set()
             for ident, pmi, cooccurrence in rows:
                 present.add(ident)
@@ -99,7 +114,7 @@ class PreparedGeneration:
                 if any(
                     ident not in present_by_anchor[anchor["id"]]
                     and anchor["post_count"] * cand_post_count >= product_limit
-                    for anchor in self.anchors
+                    for anchor in active_anchors
                 ):
                     continue
             filtered[ident] = value
@@ -111,11 +126,15 @@ class PreparedGeneration:
             if self._base is None:
                 state = ExpansionState(self)
                 for anchor in sorted(self.anchors, key=lambda tag: tag["post_count"]):
-                    state.add(anchor)
+                    state.add(anchor, allow_relax=False)
                 # Store only immutable contributions, never a state referring back to this batch.
-                if self.relax_enabled and len(self.anchors) >= self.relax_min_anchors and (
-                        state.contributions is None or len(state.contributions) < self.relax_pool_target):
-                    relaxed = self._relaxed_base()
+                if (
+                    self.relax_enabled
+                    and len(self.anchors) >= self.relax_min_anchors
+                    and state.contributions is not None
+                    and not state.contributions
+                ):
+                    relaxed = self.relaxed_pool(state.anchors)
                     if relaxed:
                         self._base = (tuple(state.anchors), None, relaxed)
                     else:
@@ -146,7 +165,22 @@ class ExpansionState:
     def is_relaxed(self):
         return self.relaxed is not None
 
-    def add(self, anchor):
+    def relax(self):
+        """Switch from an exhausted strict intersection to quorum-relaxed fallback."""
+        if (
+            self.relaxed is not None
+            or not self.prepared.relax_enabled
+            or len(self.anchors) < self.prepared.relax_min_anchors
+        ):
+            return False
+        relaxed = self.prepared.relaxed_pool(self.anchors)
+        if not relaxed:
+            return False
+        self.relaxed = relaxed
+        self.contributions = None
+        return True
+
+    def add(self, anchor, *, allow_relax=True):
         document = self.prepared.document
         position = next((index for index, old in enumerate(self.anchors)
                          if old["post_count"] > anchor["post_count"]), len(self.anchors))
@@ -157,8 +191,7 @@ class ExpansionState:
                 min_cooccurrence = document["min_cooccurrence"]
                 rel_map = {
                     ident: (pmi, cooccurrence)
-                    for ident, pmi, cooccurrence in self.prepared.store.anchor_relations(
-                        anchor["id"], self.relaxed.keys())
+                    for ident, pmi, cooccurrence in self.prepared.anchor_relations(anchor["id"])
                 }
                 product_limit = self.prepared.conflict_limit()
                 tags = self.prepared.tags() if product_limit is not None else None
@@ -190,42 +223,16 @@ class ExpansionState:
             current = dict(self.prepared.store.qualified_relations(
                 anchor["id"], document["pmi_threshold"], document["min_cooccurrence"],
                 self.contributions.keys()))
-            strict = {ident: values[:position] + (current[ident],) + values[position:]
-                      for ident, values in self.contributions.items() if ident in current and ident != anchor["id"]}
-            prior_remaining = len(self.contributions) - (1 if anchor["id"] in self.contributions else 0)
-            if self.prepared.relax_enabled and len(self.anchors) + 1 >= self.prepared.relax_min_anchors and len(strict) < self.prepared.relax_pool_target and prior_remaining > len(strict):
-                base_count = len(self.anchors)
-                non_strict_ids = [
-                    ident for ident in self.contributions
-                    if ident != anchor["id"] and ident not in strict
-                ]
-                rel_map = {
-                    ident: pmi
-                    for ident, pmi, _ in self.prepared.store.anchor_relations(anchor["id"], non_strict_ids)
-                } if non_strict_ids else {}
-                product_limit = self.prepared.conflict_limit()
-                tags = self.prepared.tags() if product_limit is not None else None
-                relaxed = {}
-                for ident, values in self.contributions.items():
-                    if ident == anchor["id"]:
-                        continue
-                    total = sum(values)
-                    if ident in current:
-                        relaxed[ident] = (base_count + 1, total + current[ident])
-                    elif not is_pair_conflict(
-                        rel_map.get(ident),
-                        anchor["post_count"],
-                        tags[ident]["post_count"] if tags is not None else 0,
-                        product_limit,
-                    ):
-                        relaxed[ident] = (base_count, total)
-                self.relaxed = relaxed
-                self.contributions = None
-            else:
-                self.contributions = strict
+            self.contributions = {
+                ident: values[:position] + (current[ident],) + values[position:]
+                for ident, values in self.contributions.items()
+                if ident in current and ident != anchor["id"]
+            }
         self.anchors.insert(position, anchor)
         if self.contributions is not None:
             self.contributions.pop(anchor["id"], None)
+            if allow_relax and not self.contributions:
+                self.relax()
 
     def choices(self):
         if self.relaxed is not None:

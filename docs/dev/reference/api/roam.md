@@ -34,7 +34,7 @@
 | `strong_candidate_multiplier` | Integer 1–5 | 2 |
 | `relax_enabled` | Boolean; enable quorum-relaxed fallback and frequency damping for dense anchors | `true` |
 | `relax_min_anchors` | Integer 2–50; minimum active anchors before relaxation applies | 4 |
-| `relax_pool_target` | Integer 10–500; strict-intersection size threshold and target relaxed pool size | 60 |
+| `relax_pool_target` | Integer 10–500; target relaxed candidate pool size once strict intersection is exhausted | 60 |
 | `max_tags_limit` | Integer 0–1000; upper limit on total positive tags per Roam generation (preset base, anchors, and random tags); 0 disables the extra cap. Pinned anchors exceeding the cap are kept with no random tags added | 45 |
 | `pinned_canvas` | `{width,height}` integer pixels 1–16384, or null to follow Roam; must be supported by the selected API | `null` |
 | `pinned_positive` | Array of nonempty complete term strings | `[]` |
