@@ -26,6 +26,7 @@ from .recommendation.service import RecommendationService
 from .recommendation.encoder import MiniLMEncoder
 from .store.recommendation import SQLiteRecommendationStore
 from .store import Repository
+from .store.access_lock import AccessLockRateLimitError, AccessLockStore
 from .store.cleanup import LazyCleanup
 from .store.general_settings import GeneralSettings
 from .store.history_settings import HistorySettings
@@ -40,9 +41,38 @@ from .listeners import NETWORK, NetworkAccess, lan_addresses, run_server
 
 STATIC = Path(__file__).resolve().parent.parent / "web" / "dist"
 APPLICATION = web.AppKey("application", PictideApplication)
+ACCESS_LOCK = web.AppKey("access_lock", AccessLockStore)
 LOCAL_GENERATION = web.AppKey("local_generation", object)
 UPDATE_START = web.AppKey("update_start", dict)
+SESSION_COOKIE = "pictide_session"
 CSP = "default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+
+
+def _auth_exempt(request):
+    if not request.path.startswith("/api/"):
+        return True
+    if request.path == "/api/auth/status" and request.method in ("GET", "HEAD"):
+        return True
+    if request.path in ("/api/auth/unlock", "/api/auth/lock") and request.method == "POST":
+        return True
+    if request.path == "/api/settings/general" and request.method in ("GET", "HEAD"):
+        return True
+    return False
+
+
+def _set_session_cookie(response, request, token):
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        httponly=True,
+        samesite="Lax",
+        path="/",
+        secure=request.scheme == "https",
+    )
+
+
+def _clear_session_cookie(response, request):
+    response.del_cookie(SESSION_COOKIE, path="/")
 
 
 @web.middleware
@@ -78,6 +108,15 @@ async def boundary(request, handler):
                              "application/zip" if user_data_import else "application/json")
             if request.content_type != expected_type:
                 raise web.HTTPUnsupportedMediaType(text=f"请求需要 {expected_type}。")
+        access_lock = request.app.get(ACCESS_LOCK)
+        if access_lock is not None and not _auth_exempt(request):
+            if not access_lock.verify_session(request.cookies.get(SESSION_COOKIE)):
+                response = web.json_response({"error": "需要密码解锁。", "locked": True}, status=401)
+                response.headers["X-Content-Type-Options"] = "nosniff"
+                response.headers["Referrer-Policy"] = "same-origin"
+                response.headers["Content-Security-Policy"] = CSP
+                response.headers["Cache-Control"] = "no-store"
+                return response
         application = request.app.get(APPLICATION)
         update_route = request.path.startswith('/api/updates')
         if application and request.path.startswith('/api/'):
@@ -91,6 +130,9 @@ async def boundary(request, handler):
         finally:
             if writing:
                 application.active_writes -= 1
+    except AccessLockRateLimitError as exc:
+        response = web.json_response({"error": str(exc), "retry_after": exc.retry_after}, status=429,
+                                     headers={"Retry-After": str(exc.retry_after)})
     except ConflictError as exc:
         response = web.json_response({"error": str(exc)}, status=409)
     except NotFoundError as exc:
@@ -139,6 +181,61 @@ async def body(request, limit=MAX_BYTES):
                 finite(item)
     finite(data)
     return data
+
+
+async def auth_status(request):
+    access_lock = request.app[ACCESS_LOCK]
+    return web.json_response(await asyncio.to_thread(access_lock.status, request.cookies.get(SESSION_COOKIE)))
+
+
+async def auth_unlock(request):
+    payload = await body(request)
+    if set(payload) != {"password"}:
+        raise ValidationError("请输入访问密码。")
+    access_lock = request.app[ACCESS_LOCK]
+    client_key = request.remote or "local"
+    token = await asyncio.to_thread(access_lock.unlock, payload["password"], client_key)
+    response = web.json_response({"enabled": access_lock.enabled, "authenticated": True})
+    if token:
+        _set_session_cookie(response, request, token)
+    return response
+
+
+async def auth_lock(request):
+    payload = await body(request)
+    if not set(payload).issubset({"all_sessions"}):
+        raise ValidationError("锁屏参数无效。")
+    all_sessions = payload.get("all_sessions", False)
+    if not isinstance(all_sessions, bool):
+        raise ValidationError("all_sessions 须为布尔值。")
+    access_lock = request.app[ACCESS_LOCK]
+    if all_sessions and access_lock.verify_session(request.cookies.get(SESSION_COOKIE)):
+        if await asyncio.to_thread(access_lock.revoke_all):
+            request.app[APPLICATION].events.publish("access_lock")
+    enabled = access_lock.enabled
+    response = web.json_response({"enabled": enabled, "authenticated": not enabled})
+    _clear_session_cookie(response, request)
+    return response
+
+
+async def auth_password(request):
+    payload = await body(request)
+    access_lock = request.app[ACCESS_LOCK]
+    if request.method == "PUT":
+        if not set(payload).issubset({"current_password", "new_password"}) or "new_password" not in payload:
+            raise ValidationError("请输入新密码。")
+        token = await asyncio.to_thread(access_lock.set_password, payload["new_password"], payload.get("current_password"))
+        request.app[APPLICATION].events.publish("access_lock")
+        response = web.json_response({"enabled": True, "authenticated": True})
+        _set_session_cookie(response, request, token)
+        return response
+    if set(payload) != {"current_password"}:
+        raise ValidationError("请输入当前密码。")
+    await asyncio.to_thread(access_lock.disable, payload["current_password"])
+    request.app[APPLICATION].events.publish("access_lock")
+    response = web.json_response({"enabled": False, "authenticated": True})
+    _clear_session_cookie(response, request)
+    return response
 
 
 async def bootstrap(request):
@@ -604,6 +701,7 @@ def create_app(data_dir=None, backend_factory=create_backend, *, allow_lan=False
     app = web.Application(middlewares=[boundary], client_max_size=MAX_BYTES)
     app[NETWORK] = NetworkAccess(allow_lan)
     paths = DataPaths(data_dir).ensure()
+    app[ACCESS_LOCK] = AccessLockStore(paths.root)
     libraries = CandidateLibraries(paths)
     candidate_store = SQLiteCandidateStore(paths.candidate_database, libraries.selected_path())
     storage = Repository(paths.database)
@@ -632,6 +730,11 @@ def create_app(data_dir=None, backend_factory=create_backend, *, allow_lan=False
     app.cleanup_ctx.append(lifecycle)
     app.on_shutdown.append(shutdown)
     app.add_routes([
+        web.get("/api/auth/status", auth_status),
+        web.post("/api/auth/unlock", auth_unlock),
+        web.post("/api/auth/lock", auth_lock),
+        web.put("/api/auth/password", auth_password),
+        web.delete("/api/auth/password", auth_password),
         web.get("/api/bootstrap", bootstrap), web.get("/api/events", events),
         web.get('/api/updates', updates), web.post('/api/updates/{operation:check|download|install}', update_action),
         web.get('/api/user-data/export', export_user_data),
@@ -699,7 +802,7 @@ async def open_browser_when_ready(url, on_ready=None):
             ready = False
             try:
                 async with session.get(url + "/api/bootstrap") as response:
-                    ready = response.status == 200
+                    ready = response.status in (200, 401)
             except (OSError, asyncio.TimeoutError):
                 pass
             if ready:
@@ -733,6 +836,7 @@ def _main(argv=None):
     parser.add_argument("--desktop", action="store_true", help="Use the Windows desktop tray")
     parser.add_argument("--cli", action="store_true", help="Keep the terminal and disable desktop integration")
     parser.add_argument("--setup", action="store_true", help="Open Windows local generation setup")
+    parser.add_argument("--reset-password", action="store_true", help="Clear the saved page access password and exit")
     parser.add_argument("--desktop-worker", action="store_true", help=argparse.SUPPRESS)
     updating = parser.add_mutually_exclusive_group()
     updating.add_argument('--check-updates', action='store_true', help='Check the latest stable release without downloading or installing')
@@ -746,6 +850,11 @@ def _main(argv=None):
     if args.check_updates or args.update:
         from .update_cli import run
         raise SystemExit(asyncio.run(run(args)))
+    if args.reset_password:
+        paths = DataPaths(args.data_dir)
+        cleared = AccessLockStore(paths.root).reset()
+        print("Page access password cleared." if cleared else "No page access password was configured.")
+        return
     frozen = getattr(sys, "frozen", False)
     if args.setup and sys.platform != 'win32':
         parser.error('--setup is available on Windows')

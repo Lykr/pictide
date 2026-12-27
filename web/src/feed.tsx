@@ -12,7 +12,8 @@ import { RoamImmersiveLoading } from "./components/immersive-loading";
 import { RoamAnchors } from "./components/roam-anchors";
 import { RoamPlaybackButton, RoamOptions } from "./components/roam-playback";
 import { RoamScroll } from './components/roam-scroll';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Heart, Image, Keyboard, ListFilter, LoaderCircle, Maximize, Minimize, RefreshCw, Settings, Compass, Sparkles, CircleSlash, ThumbsDown } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Heart, Image, Keyboard, ListFilter, LoaderCircle, Lock, Maximize, Minimize, RefreshCw, Settings, Compass, Sparkles, CircleSlash, ThumbsDown } from "lucide-react";
+import { getAccessLockState, lockAccess, subscribeAccessLock } from "./controllers/access-lock.mjs";
 import { IconButton } from "./components/actions";
 import { Card } from "./components/ui/card";
 import { Button } from "./components/ui/button";
@@ -33,6 +34,7 @@ const MemoView = memo(function MemoView<P extends object>({ Component, lang: _la
 // Views stay mounted so navigation preserves local drafts and disclosure state.
 export function FeedShell({ themeError = "" }: { themeError?: string }) {
   const lang = useSyncExternalStore(subscribeLanguage, languageSnapshot);
+  const accessLock = useSyncExternalStore(subscribeAccessLock, getAccessLockState);
   const targets = useMemo(() => Object.fromEntries([
     "app.navigation", "nav.liked", "roam.pending", "roam.privacy", "roam.privacy.immersive", "roam.start", "roam.image", "roam.like", "roam.next",
   ].map(name => [name, uiTarget(name === "roam.privacy.immersive" ? "roam.privacy" : name)])), []);
@@ -197,6 +199,7 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 </div>
 </a>
 <div className="top-actions">
+{accessLock.enabled && <IconButton icon={Lock} size="icon-xs" label={t("锁定页面")} onClick={() => void lockAccess()} />}
 <span id="backend-status" className={`status${state.availability === "available" ? " connected" : ""}`} data-availability={state.availability} role="status">{availabilityLabel}</span>
 </div>
 </header>
@@ -213,7 +216,10 @@ export function FeedShell({ themeError = "" }: { themeError?: string }) {
 <div className="sidebar-foot">
 <div className="sidebar-status-row">
 <span className={`status${state.availability === "available" ? " connected" : ""}`} data-availability={state.availability} role="status">{availabilityLabel}</span>
+<div className="flex items-center gap-0.5">
+{accessLock.enabled && <IconButton icon={Lock} className="sidebar-shortcuts-trigger" size="icon-xs" label={t("锁定页面")} onClick={() => void lockAccess()} />}
 <IconButton icon={Keyboard} className="sidebar-shortcuts-trigger" size="icon-xs" label={t("快捷键 · ?")} onClick={() => setShortcutsOpen(true)} />
+</div>
 </div>
 <Button className={`nav${state.view === "settings" ? " active" : ""}`} data-view="settings" aria-current={state.view === "settings" ? "page" : undefined} onClick={() => app.setView("settings")} variant="ghost" type="button"><Settings aria-hidden="true" />{t("设置")}</Button>
 </div>

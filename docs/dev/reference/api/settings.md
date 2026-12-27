@@ -33,6 +33,18 @@ Only a loopback peer using a localhost Host can change access. Host owns the lis
 
 `urls` lists private interface addresses, preferring the primary route. When accessed through a LAN address, the current origin is first so mapped Docker ports remain correct. Docker's published-port configuration controls reachability outside its container. QR codes are rendered locally by the frontend from the selected URL.
 
+## Page password lock
+
+| Method | Path | Request | Response |
+| --- | --- | --- | --- |
+| GET | `/api/auth/status` | None | `{enabled,authenticated}` |
+| POST | `/api/auth/unlock` | `{password}` | `{enabled,authenticated}`; sets session-only `HttpOnly` cookie `pictide_session` |
+| POST | `/api/auth/lock` | `{all_sessions?:boolean}` | `{enabled,authenticated}`; clears cookie and optionally rotates `session_secret` |
+| PUT | `/api/auth/password` | `{current_password?,new_password}` | `{enabled:true,authenticated:true}`; enables or changes password, rotates `session_secret`, refreshes cookie |
+| DELETE | `/api/auth/password` | `{current_password}` | `{enabled:false,authenticated:true}`; disables password lock and clears cookie |
+
+When enabled, both localhost and LAN clients must unlock with the password before calling any `/api/*` endpoint other than `GET /api/auth/status`, `POST /api/auth/unlock`, `POST /api/auth/lock`, and `GET /api/settings/general`; blocked requests receive HTTP `401` with `{"error":"...","locked":true}`. Password hashes (`scrypt` with random salt) and the HMAC `session_secret` live in `data/credentials/access_lock.json`, outside `pictide.sqlite3` and user-data exports. Five consecutive wrong unlock attempts per client trigger a 30-second HTTP `429` cooldown. Running `python -m backend.host --reset-password` clears the saved lock file locally.
+
 ## Local ComfyUI lifecycle
 
 | Method | Path | Request | Response |

@@ -170,7 +170,10 @@ async function api(path, options = {}) {
   const response = await fetch(path, { signal: abort.signal, ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
   let data;
   try { data = await response.json(); } catch { throw new Error(tr`服务返回了无法解析的响应（HTTP ${response.status}）`); }
-  if (!response.ok) { const error = new Error(t(messageKey(typeof data.error === 'string' ? data.error : data.error?.message || data.detail || tr`请求失败（HTTP ${response.status}）`))); error.status = response.status; throw error; }
+  if (!response.ok) {
+    if (response.status === 401 && data?.locked === true) emitSignal('access-locked');
+    const error = new Error(t(messageKey(typeof data.error === 'string' ? data.error : data.error?.message || data.detail || tr`请求失败（HTTP ${response.status}）`))); error.status = response.status; throw error;
+  }
   return data;
 }
 function showRoamNotice(message, error = false) { notify(message, { id: 'roam-status', kind: error ? 'error' : 'info' }); }
@@ -929,6 +932,7 @@ function connectEvents() {
       if (topic === 'local_generation') { void localGeneration.load(); return; }
       if (topic === 'backends') void localGeneration.load();
       if (topic === 'updates') { emitSignal('updates-changed'); return; }
+      if (topic === 'access_lock') { emitSignal('access-lock-changed'); return; }
       if (topic === 'prompting') { void promptSettings.load(true); emitSignal('prompt-settings-changed'); }
       if (topic === 'roam_settings' || topic === 'candidate') loadRoamSettings({ preserveDraft: true });
       if (topic === 'candidate') emitSignal('candidate-library-changed');

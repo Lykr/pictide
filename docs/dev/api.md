@@ -22,7 +22,7 @@ The entry point for Pictide's currently implemented HTTP API. Read the general c
 
 ## General Conventions
 
-- Default address: `http://127.0.0.1:8189`; paths below are relative to this address. See the [Access guide](../guides/access.md#lan-access) for LAN startup. There is currently no account authentication; data and preferences share the local user `local`.
+- Default address: `http://127.0.0.1:8189`; paths below are relative to this address. See the [Access guide](../guides/access.md#lan-access) for LAN startup. Data and preferences share the local user `local`. Optional [page password lock](reference/api/settings.md#page-password-lock) protects all non-exempt `/api/*` routes with an `HttpOnly` session cookie.
 - Responses are JSON except images, downloads, and SSE. Success usually returns `200`; task submission returns `202`, while creating a workflow or uploading a candidate library returns `201`.
 - Library upload `POST /api/candidate/library` uses multipart/form-data (up to 2 GiB), and user-data import uses `application/zip`. All other non-GET/HEAD `/api/` requests, including DELETE, must carry `Content-Type: application/json`; send `{}` when there are no parameters. JSON request bodies must be objects, without duplicate fields or NaN/Infinity. The usual limit is 8 MiB, with 1,100,000 bytes for candidate requests, 256,000 bytes for `/api/candidate/tag-types*`, and 2,048 bytes for preference reset requests. User-data import accepts up to 4 GiB compressed and is restricted to localhost.
 - For mutation requests, `Origin`, when present, must match the accessed origin; `Sec-Fetch-Site: cross-site` is rejected. Host is restricted to local addresses or the machine's LAN IP allowed by the LAN entry point. General cross-origin calls are not enabled.
@@ -37,11 +37,13 @@ Business errors usually return `{"error":"description"}`. Validation errors in t
 | Status | Meaning |
 | --- | --- |
 | 400 | Parameter, JSON, or generation backend validation error |
+| 401 | Page password lock is enabled and the session is not unlocked (`{"locked":true}`) |
 | 403 | Host or cross-site mutation restriction |
 | 404 | Route or resource does not exist |
 | 409 | Revision, duplicate request content, or name conflict |
 | 410 | Resource has been cleaned up and is no longer accessible |
 | 413 / 415 | Request too large / Content-Type does not meet API requirements |
+| 429 | Too many failed password unlock attempts (`{"retry_after":seconds}`) |
 | 502 | Image retrieval or preview conversion failed |
 | 503 | Update installation in progress; API temporarily unavailable |
 

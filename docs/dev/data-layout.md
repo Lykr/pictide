@@ -21,7 +21,7 @@ The following paths are relative to the selected data directory:
 | `db/pictide.sqlite3` | Images, tasks, feedback, backends, settings, and recommendation learning; WAL/SHM files may exist at runtime |
 | `db/candidate.sqlite3` | Personal prompt presets, fixed terms, custom tag types, and current library selection |
 | `libraries/*.sqlite3` | Selectable read-only statistical libraries (and optional built-in `tag_types`/`tag_type_members` taxonomy tables) |
-| `credentials/` | Private ChatGPT OAuth session storage (`chatgpt.dpapi` on Windows, owner-only `chatgpt.json` on macOS/Linux) and `chatgpt.lock` |
+| `credentials/` | Private ChatGPT OAuth session storage (`chatgpt.dpapi` on Windows, owner-only `chatgpt.json` on macOS/Linux), `chatgpt.lock`, and optional page access lock credentials (`access_lock.json`, scrypt password hash and session signing key) |
 | `models/minilm/` | Recommendation dependency files (MiniLM), verified before startup: model.onnx, tokenizer.json, config.json, tokenizer_config.json, special_tokens_map.json; interrupted downloads use `.part` files |
 | `models/generation/` | Models downloaded by Windows local generation preparation, grouped by ComfyUI type such as `diffusion_models/`, `text_encoders/`, and `vae/`; retained across cache cleanup |
 | `images/` | Images and matching prompt JSON files containing only positive / negative |
